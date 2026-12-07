@@ -205,7 +205,8 @@ def index():
     resp = make_response(render_template("index.html", google_client_id=google_client_id,
                            vapid_public_key=VAPID_PUBLIC_KEY, is_admin=is_admin, is_superadmin=is_superadmin,
                            is_org_admin=is_org_admin, line_bot_id=line_bot_id, biz_profile=biz_profile,
-                           org_info=org_info, org_plan=org_plan, csrf_token=csrf_token))
+                           org_info=org_info, org_plan=org_plan, csrf_token=csrf_token,
+                           holidays=THAI_HOLIDAYS_2026))
     # Prevent browser caching so sidebar renders correctly after login
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
@@ -214,14 +215,9 @@ def index():
 
 
 @misc_bp.route("/dashboard")
-@login_required
-def tax_expense_dashboard():
-    org_id = get_current_org_id()
-    if not billing.has_feature(org_id, "financial_dashboard"):
-        return redirect("/pricing?upgrade=financial_dashboard")
-    biz_profile = database.get_org_profile(org_id) if org_id else None
-    org_info = database.get_org(org_id) if org_id else None
-    return render_template("tax_expense_dashboard.html", biz_profile=biz_profile, org_info=org_info)
+def expenses_link():
+    """ลิงก์จากเมนู LINE: หน้ารายจ่ายอยู่ในแอปแล้ว ถ้ายังไม่เข้าสู่ระบบ แอปจะถามเอง"""
+    return redirect("/#dashboard")
 
 
 @misc_bp.route("/pricing")
@@ -390,16 +386,6 @@ def serve_favicon():
         if os.path.exists(os.path.join(static_dir, icon_name)):
             return send_from_directory('static', icon_name, mimetype='image/png')
     return ('', 204)
-
-
-@misc_bp.route('/game')
-@misc_bp.route('/game/<path:path>')
-def serve_game_frontend(path="index.html"):
-    """Serve the 2D game statically so it can be accessed publicly via the tunnel."""
-    game_dir = os.path.abspath(os.path.join(current_app.root_path, '..', 'game ของฉัน'))
-    if not os.path.exists(os.path.join(game_dir, path)):
-        path = "index.html"
-    return send_from_directory(game_dir, path)
 
 
 # ═══════════════════════════════════════════════════════════════

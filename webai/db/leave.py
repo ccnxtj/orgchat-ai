@@ -483,7 +483,8 @@ def get_leave_comments(leave_id):
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT * FROM leave_comments WHERE leave_id = ? ORDER BY timestamp ASC",
+        """SELECT c.*, p.display_name FROM leave_comments c LEFT JOIN user_profiles p ON p.username = c.username COLLATE NOCASE
+           WHERE c.leave_id = ? ORDER BY c.timestamp ASC""",
         (leave_id,)
     )
     comments = [dict(r) for r in cursor.fetchall()]

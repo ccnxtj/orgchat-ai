@@ -1,20 +1,5 @@
 // --- OrgChat AI: BILLING Module ---
 
-(function() {
-  const _billingAutoSpeakBtn = document.getElementById('autoSpeakBtn');
-  let _billingAutoSpeakEnabled = false;
-
-  if (_billingAutoSpeakBtn && !_billingAutoSpeakBtn._hasHandler) {
-    _billingAutoSpeakBtn._hasHandler = true;
-    _billingAutoSpeakBtn.onclick = () => {
-      _billingAutoSpeakEnabled = !_billingAutoSpeakEnabled;
-      _billingAutoSpeakBtn.classList.toggle('text-brand-600', _billingAutoSpeakEnabled);
-      _billingAutoSpeakBtn.classList.toggle('bg-brand-50', _billingAutoSpeakEnabled);
-      toast(`อ่านข้อความอัตโนมัติ: ${_billingAutoSpeakEnabled ? 'เปิด' : 'ปิด'}`, 'info');
-    };
-  }
-})();
-
 function speak(text) {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();

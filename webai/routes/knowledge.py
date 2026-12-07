@@ -674,7 +674,7 @@ def manage_csv_combined(file_id):
                 writer.writeheader()
                 writer.writerows(rows)
             rag_engine.delete_file(file_id, delete_from_disk=False, org_id=org_id)
-            res = rag_engine.ingest_file(path, original_name=target["name"], department=target.get("department", "General"), org_id=org_id)
+            res = rag_engine.ingest_file(path, original_name=target["name"], department=target.get("department", "General"), category_id=target.get("category_id"), org_id=org_id)
             if res.get("status") == "error":
                 return jsonify({"ok": False, "error": f"บันทึกไฟล์สำเร็จ แต่ AI อัปเดตข้อมูลล้มเหลว: {res.get('error')}"}), 500
             return jsonify({"ok": True})
@@ -707,7 +707,7 @@ def manage_txt(file_id):
             content = request.json.get("content", "")
             with open(path, "w", encoding="utf-8") as f: f.write(content)
             rag_engine.delete_file(file_id, delete_from_disk=False, org_id=org_id)
-            res = rag_engine.ingest_file(path, original_name=target["name"], department=target.get("department", "General"), org_id=org_id)
+            res = rag_engine.ingest_file(path, original_name=target["name"], department=target.get("department", "General"), category_id=target.get("category_id"), org_id=org_id)
             if res.get("status") == "error":
                 return jsonify({"ok": False, "error": f"บันทึกไฟล์สำเร็จ แต่ AI อัปเดตข้อมูลล้มเหลว: {res.get('error')}"}), 500
             return jsonify({"ok": True})

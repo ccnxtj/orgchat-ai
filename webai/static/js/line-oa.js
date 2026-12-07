@@ -1,721 +1,397 @@
-// =====================================================================
-// OrgChat AI — LINE Official Account & Broadcast Module
-// =====================================================================
+// หน้า LINE (view-line-groups): กลุ่ม ประกาศ การ์ด และการตั้งค่าบอท
 
-async function sendLineBroadcast(msgId = 'lineBroadcastMsg', btnId = 'lineBroadcastBtn', toggleId = null, timeId = null) {
-  const btn = document.getElementById(btnId);
-  const msgInput = document.getElementById(msgId);
-  
-  if (!msgInput || !btn) {
-    console.warn(`[LINE Broadcast] UI Elements not found: msg=${msgId}, btn=${btnId}`);
-    return;
-  }
-  
-  const text = msgInput.value.trim();
-  if (!text) {
-    toast('กรุณาพิมพ์ข้อความที่ต้องการบรอดแคสต์ค่ะพี่', 'error');
-    return;
-  }
+const LINE_PANES = { groups: 'lineGroups', broadcast: 'lineSend', flex: 'lineCard', settings: 'lineBot' };
+const switchLineSubTab = tab => showPane(LINE_PANES[tab] || 'lineGroups'); // ชื่อเดิมที่ลิงก์เก่ายังใช้
 
-  // Get scheduling details
-  let schedule_time = null;
-  const toggle = toggleId ? document.getElementById(toggleId) : null;
-  const timeInput = timeId ? document.getElementById(timeId) : null;
-  if (toggle && toggle.checked && timeInput && timeInput.value) {
-    schedule_time = timeInput.value;
-  }
-  
-  const confirmMsg = schedule_time 
-    ? `ยืนยันการตั้งเวลาส่งบรอดแคสต์ข้อความนี้ในวันที่ ${schedule_time.replace('T', ' ')} หรือไม่คะ?`
-    : 'ยืนยันการส่งบรอดแคสต์ข้อความนี้ไปยังผู้ติดตามทุกคนคะ?';
-    
-  if (!confirm(confirmMsg)) return;
-  
-  const originalHtml = btn.innerHTML;
-  btn.disabled = true;
-  btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> ${schedule_time ? 'กำลังตั้งเวลา...' : 'กำลังส่ง...'}`;
-  if (window.lucide) lucide.createIcons();
-  
-  try {
-    const payload = { text };
-    if (schedule_time) {
-      payload.schedule_time = schedule_time;
-    }
-    
-    const data = await apiFetch('/api/admin/line/broadcast', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    
-    if (data && data.success !== false) {
-      toast(data.message || 'น้องพั้นส่งบรอดแคสต์ให้เรียบร้อยแล้วค่ะ!', 'success');
-      msgInput.value = '';
-      if (toggle) toggle.checked = false;
-      if (timeInput) {
-        timeInput.value = '';
-        const containerId = timeId.replace('Time', 'TimeContainer');
-        const container = document.getElementById(containerId);
-        if (container) container.classList.add('hidden');
-      }
-      refreshBroadcastHistory();
-    } else {
-      toast((data && data.error) || 'ส่งบรอดแคสต์ไม่สำเร็จนะคะพี่ ลองเช็ค Token อีกทีค่ะ', 'error');
-    }
-  } catch (err) {
-    toast('เกิดข้อผิดพลาดทางเทคนิคนะคะพี่ น้องพั้นขออภัยค่ะ', 'error');
-    console.error(err);
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = originalHtml;
-    if (window.lucide) lucide.createIcons();
-  }
+/* ── กลุ่ม ────────────────────────────────────────────────── */
+
+let _lineGroups = [];
+let _driveFolders = [];
+
+const groupName = g => g.line_real_name || g.group_name || 'กลุ่มที่ไม่มีชื่อ';
+
+// หัวหน้า: จำนวนกลุ่ม กลุ่มที่ AI ตอบอยู่ และไอดีบอทที่กดเพิ่มเพื่อนได้
+// ยังไม่มีกลุ่มไม่ต้องโชว์เลขศูนย์ หน้ากลุ่มบอกเองว่ายังไม่มี
+function drawLineStats(n, on) {
+  const bot = $('view-line-groups').dataset.bot;
+  $('lineStats').innerHTML = (n ? `
+    <span><b>${n}</b><small>กลุ่ม</small></span>
+    <span><b>${on}</b><small>AI ตอบอยู่</small></span>` : '')
+    + (bot ? `<a href="https://line.me/R/ti/p/${encodeURIComponent(bot)}" target="_blank" rel="noopener" title="เพิ่มบอทเป็นเพื่อนใน LINE"><i data-lucide="user-plus"></i><span>${escHtml(bot)}<small>เพิ่มเพื่อน</small></span></a>` : '');
+  $('lineStats').classList.toggle('hidden', !n && !bot);
 }
 
-async function openLineSettings() {
-    const modal = document.getElementById('lineSettingsModal');
-    if (!modal) return;
-    
-    // Fetch and populate personas dropdown
-    try {
-        const personasData = await apiFetch('/api/personas');
-        const select = document.getElementById('lineSettingsPersona');
-        if (select && personasData && personasData.ok) {
-            select.innerHTML = '<option value="default">ค่าเริ่มต้น (น้องพั้นซ์)</option>';
-            personasData.personas.forEach(p => {
-                const opt = document.createElement('option');
-                opt.value = p.id;
-                opt.textContent = p.name;
-                select.appendChild(opt);
-            });
-        }
-    } catch (err) {
-        console.error('Failed to load personas for LINE config:', err);
-    }
-    
-    // Load general settings
-    try {
-        const data = await apiFetch('/api/admin/line/settings');
-        if (data && data.ok) {
-            document.getElementById('lineSettingsGreeting').value = data.config.greeting_message || '';
-            document.getElementById('lineSettingsAIEnabled').checked = data.config.ai_auto_responder_enabled || false;
-            if (document.getElementById('lineSettingsPersona')) {
-                document.getElementById('lineSettingsPersona').value = data.config.selected_persona_id || 'default';
-            }
-        }
-    } catch (err) {
-        console.error('Failed to fetch general LINE settings:', err);
-    }
-
-    // Load Org-specific LINE Channel credentials
-    try {
-        const orgData = await apiFetch('/api/org/line/channel-config');
-        if (orgData && orgData.ok) {
-            document.getElementById('lineSettingsBotId').value = orgData.bot_basic_id || '';
-            document.getElementById('lineSettingsToken').value = orgData.channel_access_token_masked || '';
-            document.getElementById('lineSettingsSecret').value = orgData.channel_secret_masked || '';
-            
-            const badge = document.getElementById('lineOrgBadge');
-            if (badge) {
-                if (orgData.has_custom_keys) {
-                    badge.textContent = 'บอทเฉพาะองค์กร';
-                    badge.className = 'text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300';
-                } else {
-                    badge.textContent = 'บอทส่วนกลาง';
-                    badge.className = 'text-[10px] px-2 py-0.5 rounded-full font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
-                }
-            }
-            if (document.getElementById('lineTokenStatus')) {
-                document.getElementById('lineTokenStatus').textContent = orgData.has_custom_keys ? '✅ ใช้ Custom Key อยู่' : 'ℹ️ ใช้บอทส่วนกลาง';
-            }
-        }
-    } catch (err) {
-        console.error('Failed to fetch org LINE channel config:', err);
-    }
-    
-    modal.classList.remove('hidden');
-    if (window.lucide) lucide.createIcons();
+async function loadLineGroups() {
+  const folders = apiFetch('/api/google/folders').catch(() => ({}));
+  _driveFolders = (await folders).folders || [];
+  return fillBox($('lineGroupList'), '/api/org/line/groups', ({ groups = [] }) => {
+    _lineGroups = groups;
+    $('lineGroupHead').classList.toggle('hidden', !groups.length);
+    $('lineGroupCount').textContent = groups.length ? ` (${groups.length})` : '';
+    const on = groups.filter(g => g.bot_enabled !== 0).length;
+    drawLineStats(groups.length, on);
+    $('lineSendTo').textContent = `ส่งถึงทุกคนที่เชื่อม LINE กับ OrgChat${on ? ` และ ${on} กลุ่มที่ AI ตอบอยู่` : ''}`;
+    return groups.map((g, i) => {
+      const folder = g.default_folder_id && (_driveFolders.find(f => f.id === g.default_folder_id)?.name || g.default_folder_name || 'โฟลเดอร์ที่เลือกไว้');
+      const off = g.bot_enabled === 0;
+      return `
+      <button type="button" class="ui-row ln-group" onclick="openLineGroup(${i})">
+        ${personAvatar({ avatar_url: g.line_picture_url, display_name: groupName(g) })}
+        <span class="grow"><b>${escHtml(groupName(g))}</b><small><i data-lucide="${folder ? 'folder' : 'folder-search'}"></i>${folder ? `เก็บไฟล์ที่ ${escHtml(folder)}` : 'ถามโฟลเดอร์ทุกครั้งที่มีคนส่งไฟล์'}</small></span>
+        <span class="ln-state${off ? '' : ' ok'}">${off ? 'AI ปิดอยู่' : 'AI ตอบอยู่'}</span>
+        <i data-lucide="chevron-right"></i>
+      </button>`;
+    }).join('') || lineIntro();
+  });
 }
 
-async function saveLineSettings() {
-    const btn = document.getElementById('btnSaveLineSettings') || event?.target;
-    const originalHtml = btn ? btn.innerHTML : 'บันทึกการตั้งค่า';
-    
-    const token = document.getElementById('lineSettingsToken').value.trim();
-    const secret = document.getElementById('lineSettingsSecret').value.trim();
-    const botId = document.getElementById('lineSettingsBotId').value.trim();
+// ยังไม่มีกลุ่ม: บอกว่าเชื่อมแล้วได้อะไร พร้อมตัวอย่างกลุ่มที่ AI ตอบ แล้วเริ่มได้จากปุ่มเดียว
+const lineIntro = () => $('lineIntroTpl').innerHTML;
 
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> กำลังบันทึก...';
-        if (window.lucide) lucide.createIcons();
-    }
-    
-    try {
-        if (token && secret && !token.includes('...') && !secret.includes('...')) {
-            const orgRes = await apiFetch('/api/org/line/channel-config', {
-                method: 'POST',
-                body: JSON.stringify({
-                    channel_access_token: token,
-                    channel_secret: secret,
-                    bot_basic_id: botId,
-                    is_active: 1
-                })
-            });
-            if (!orgRes || !orgRes.ok) {
-                toast(orgRes?.error || 'บันทึก Channel Key ไม่สำเร็จค่ะ', 'error');
-                return;
-            }
-        }
-        
-        const payload = {
-            greeting_message: document.getElementById('lineSettingsGreeting').value.trim(),
-            ai_auto_responder_enabled: document.getElementById('lineSettingsAIEnabled').checked,
-            selected_persona_id: document.getElementById('lineSettingsPersona') ? document.getElementById('lineSettingsPersona').value : 'default'
-        };
-        
-        const data = await apiFetch('/api/admin/line/settings', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        });
-        if (data && data.ok) {
-            toast('บันทึกการตั้งค่า LINE เรียบร้อยแล้ว', 'success');
-            document.getElementById('lineSettingsModal').classList.add('hidden');
-        } else {
-            toast(data.error || 'บันทึกไม่สำเร็จค่ะ', 'error');
-        }
-    } catch (err) {
-        toast('เกิดข้อผิดพลาดในการเชื่อมต่อค่ะ', 'error');
-    } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = originalHtml;
-            if (window.lucide) lucide.createIcons();
-        }
-    }
-}
+const folderField = (id, name) => `
+  <label>โฟลเดอร์เก็บไฟล์ใน Google Drive
+    <select name="folder" class="ui-input"><option value="">ถามทุกครั้งที่ส่งไฟล์</option>
+      ${id && !_driveFolders.some(f => f.id === id) ? `<option value="${escHtml(id)}" selected>${escHtml(name || 'โฟลเดอร์ที่เลือกไว้')}</option>` : ''}
+      ${_driveFolders.map(f => `<option value="${escHtml(f.id)}"${f.id === id ? ' selected' : ''}>${escHtml(f.name)}</option>`).join('')}
+    </select></label>`;
 
-async function testOrgLineConnection() {
-    const btn = document.getElementById('btnTestLineChannel');
-    const token = document.getElementById('lineSettingsToken').value.trim();
-    const originalHtml = btn ? btn.innerHTML : 'ทดสอบการเชื่อมต่อ';
-    
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> กำลังทดสอบ...';
-        if (window.lucide) lucide.createIcons();
-    }
-    
-    try {
-        const res = await apiFetch('/api/org/line/channel-config/test', {
-            method: 'POST',
-            body: JSON.stringify({ channel_access_token: token })
-        });
-        if (res && res.ok) {
-            toast(res.message || 'เชื่อมต่อ LINE Bot สำเร็จเรียบร้อย!', 'success');
-            if (res.bot_info?.basicId && !document.getElementById('lineSettingsBotId').value) {
-                document.getElementById('lineSettingsBotId').value = res.bot_info.basicId;
-            }
-        } else {
-            toast(res?.error || 'ไม่สามารถเชื่อมต่อกับ LINE API ได้', 'error');
-        }
-    } catch (e) {
-        toast('เกิดข้อผิดพลาดในการทดสอบค่ะ', 'error');
-    } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = originalHtml;
-            if (window.lucide) lucide.createIcons();
-        }
-    }
-}
-
-async function resetOrgLineBot() {
-    if (!await showConfirm('คืนค่าบอทส่วนกลาง', 'คุณต้องการลบ Channel Key ประจำองค์กรและกลับไปใช้ LINE Bot ส่วนกลางของระบบหรือไม่?', { type: 'warning', confirmText: 'คืนค่าบอทระบบ' })) {
-        return;
-    }
-    try {
-        const res = await apiFetch('/api/org/line/channel-config', { method: 'DELETE' });
-        if (res && res.ok) {
-            toast('คืนค่าการใช้งานบอทส่วนกลางสำเร็จค่ะ', 'success');
-            document.getElementById('lineSettingsToken').value = '';
-            document.getElementById('lineSettingsSecret').value = '';
-            document.getElementById('lineSettingsBotId').value = '@905gsngi';
-            openLineSettings();
-        } else {
-            toast(res?.error || 'ไม่สามารถลบการตั้งค่าได้ค่ะ', 'error');
-        }
-    } catch (e) {
-        toast('เกิดข้อผิดพลาดในการเชื่อมต่อค่ะ', 'error');
-    }
-}
-
-function copyLineWebhookUrl() {
-    const text = document.getElementById('lineWebhookUrlText')?.textContent || window.location.origin + '/api/line/webhook';
-    navigator.clipboard.writeText(text).then(() => {
-        toast('คัดลอก Webhook URL เรียบร้อยแล้วค่ะ', 'success');
-    }).catch(() => {
-        toast('ไม่สามารถคัดลอกได้ กรุณาคัดลอกด้วยตนเองค่ะ', 'warning');
-    });
-}
-
-async function refreshBroadcastHistory() {
-    const list = document.getElementById('broadcastHistoryList');
-    if (!list) return;
-    
-    try {
-        const data = await apiFetch('/api/admin/line/broadcast-history');
-        if (data && data.ok) {
-            list.innerHTML = data.history.map(item => `
-                <tr class="text-xs text-surface-600 dark:text-surface-300">
-                    <td class="py-3 pr-4">${new Date(item.timestamp).toLocaleString('th-TH', {hour12:false, month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}</td>
-                    <td class="py-3 pr-4 truncate max-w-[150px]">${item.message}</td>
-                    <td class="py-3">
-                        <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${item.status === 'Success' ? 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400'}">
-                            ${item.status}
-                        </span>
-                    </td>
-                </tr>
-            `).join('');
-            if (!data.history.length) {
-                list.innerHTML = '<tr><td colspan="3" class="py-8 text-center text-surface-400 text-[10px]">ยังไม่มีประวัติการส่งค่ะ</td></tr>';
-            }
-        }
-    } catch (err) {
-        console.error('Failed to fetch history:', err);
-    }
-}
-
-// Global Event Listener for Broadcast Buttons
-document.addEventListener('click', (e) => {
-  const btn = e.target.closest('#lineBroadcastBtn, #lineManagerBroadcastBtn');
-  if (btn) {
-    e.preventDefault();
-    if (btn.id === 'lineManagerBroadcastBtn') {
-      sendLineBroadcast('lineManagerBroadcastMsg', 'lineManagerBroadcastBtn');
-      setTimeout(refreshBroadcastHistory, 2000);
-    } else {
-      sendLineBroadcast('lineBroadcastMsg', 'lineBroadcastBtn');
-    }
-  }
-});
-
-// Window Exports
-window.sendLineBroadcast = sendLineBroadcast;
-window.openLineSettings = openLineSettings;
-window.saveLineSettings = saveLineSettings;
-window.refreshBroadcastHistory = refreshBroadcastHistory;
-window.testOrgLineConnection = testOrgLineConnection;
-window.resetOrgLineBot = resetOrgLineBot;
-window.copyLineWebhookUrl = copyLineWebhookUrl;
-
-
-// ═════════════════════════════════════════════════════════════════════
-// 🎨 LINE Flex Card Designer Controller
-// ═════════════════════════════════════════════════════════════════════
-
-const FLEX_PRESETS = {
-  blue: {
-    primary_color: '#2563EB',
-    header_bg: '#1B2838',
-    header_icon: '📢',
-    header_title: 'ประกาศใหม่',
-    header_sub: 'NEW ANNOUNCEMENT',
-    badge_bg: '#EFF6FF',
-    badge_color: '#2563EB',
-    portal_button_text: '💬 ดูในระบบ OrgChat',
-    feed_primary_color: '#7C3AED',
-    feed_header_bg: '#7C3AED',
-    feed_header_icon: '✨',
-    feed_header_title: 'โพสต์ใหม่ใน Feed',
-    feed_header_sub: 'NEW FEED POST'
-  },
-  purple: {
-    primary_color: '#7C3AED',
-    header_bg: '#2E1065',
-    header_icon: '🚀',
-    header_title: 'ประกาศองค์กร',
-    header_sub: 'OFFICIAL NOTICE',
-    badge_bg: '#F5F3FF',
-    badge_color: '#7C3AED',
-    portal_button_text: '💬 ดูโพสต์ใน OrgChat',
-    feed_primary_color: '#8B5CF6',
-    feed_header_bg: '#581C87',
-    feed_header_icon: '💡',
-    feed_header_title: 'สาระน่ารู้ & อัปเดต',
-    feed_header_sub: 'KNOWLEDGE & FEED'
-  },
-  emerald: {
-    primary_color: '#059669',
-    header_bg: '#064E3B',
-    header_icon: '🌿',
-    header_title: 'ข่าวสารองค์กร',
-    header_sub: 'COMPANY ANNOUNCEMENT',
-    badge_bg: '#ECFDF5',
-    badge_color: '#059669',
-    portal_button_text: 'เข้าดูระบบ OrgChat',
-    feed_primary_color: '#10B981',
-    feed_header_bg: '#047857',
-    feed_header_icon: '🌱',
-    feed_header_title: 'เรื่องเล่าชาวองค์กร',
-    feed_header_sub: 'TEAM STORIES'
-  },
-  amber: {
-    primary_color: '#D97706',
-    header_bg: '#451A03',
-    header_icon: '🔥',
-    header_title: 'ประกาศด่วน',
-    header_sub: 'URGENT BULLETIN',
-    badge_bg: '#FFFBEB',
-    badge_color: '#D97706',
-    portal_button_text: '💬 ตรวจสอบในระบบ',
-    feed_primary_color: '#F59E0B',
-    feed_header_bg: '#78350F',
-    feed_header_icon: '⚡',
-    feed_header_title: 'อัปเดตกิจกรรม',
-    feed_header_sub: 'ACTIVITIES & FEED'
-  },
-  rose: {
-    primary_color: '#E11D48',
-    header_bg: '#4C0519',
-    header_icon: '💎',
-    header_title: 'ข่าวประชาสัมพันธ์',
-    header_sub: 'SPECIAL NOTICE',
-    badge_bg: '#FFF1F2',
-    badge_color: '#E11D48',
-    portal_button_text: '💬 เปิดดูใน OrgChat',
-    feed_primary_color: '#F43F5E',
-    feed_header_bg: '#881337',
-    feed_header_icon: '💖',
-    feed_header_title: 'ไฮไลท์ประจำวัน',
-    feed_header_sub: 'DAILY HIGHLIGHTS'
-  },
-  dark: {
-    primary_color: '#3B82F6',
-    header_bg: '#0F172A',
-    header_icon: '🏢',
-    header_title: 'ประกาศสำนักงาน',
-    header_sub: 'OFFICE BULLETIN',
-    badge_bg: '#1E293B',
-    badge_color: '#60A5FA',
-    portal_button_text: '💬 เข้าสู่ระบบ OrgChat',
-    feed_primary_color: '#6366F1',
-    feed_header_bg: '#18181B',
-    feed_header_icon: '🌐',
-    feed_header_title: 'กระดานข่าวสาร',
-    feed_header_sub: 'NEWSFEED'
-  }
+const saveLineGroup = (id, f, on) => {
+  const folder = f.elements.folder;
+  return apiSend(`/api/org/line/groups/${encodeURIComponent(id)}`, 'PUT', {
+    group_name: f.elements.name.value.trim(), default_folder_id: folder.value,
+    default_folder_name: folder.value ? folder.selectedOptions[0].text : '', bot_enabled: on ? 1 : 0,
+  });
 };
 
-let currentFlexTab = 'announcement';
+function openLineGroup(i) {
+  const g = _lineGroups[i];
+  openFormModal(groupName(g), `
+    <label>ชื่อที่แสดงใน OrgChat<input name="name" class="ui-input" value="${escHtml(g.group_name || '')}"></label>
+    ${folderField(g.default_folder_id, g.default_folder_name)}
+    <label class="ui-check"><input type="checkbox" name="bot"${g.bot_enabled === 0 ? '' : ' checked'}>ให้ AI ตอบในกลุ่มนี้และส่งประกาศเข้ากลุ่ม</label>`,
+  async f => {
+    await saveLineGroup(g.group_id, f, f.elements.bot.checked);
+    toast('บันทึกแล้ว', 'success');
+    loadLineGroups();
+  }, {
+    removeText: 'เลิกเชื่อมกลุ่ม',
+    remove: async () => {
+      if (!await showConfirm('เลิกเชื่อมกลุ่ม', `AI จะไม่ตอบและไม่เก็บไฟล์จาก ${groupName(g)} อีก`, { type: 'danger', confirmText: 'เลิกเชื่อม' })) return false;
+      await apiSend(`/api/org/line/groups/${encodeURIComponent(g.group_id)}`, 'DELETE');
+      toast('เลิกเชื่อมกลุ่มแล้ว', 'success');
+      loadLineGroups();
+    },
+  });
+}
+
+function openAddLineGroup() {
+  const bot = $('view-line-groups').dataset.bot;
+  openFormModal('เพิ่มกลุ่ม LINE', `
+    <ol class="ui-steps">
+      <li>${bot ? `<a class="ui-link" href="https://line.me/R/ti/p/${encodeURIComponent(bot)}" target="_blank" rel="noopener">เพิ่มเพื่อนบอท ${escHtml(bot)}</a> แล้วเชิญเข้ากลุ่ม` : 'เชิญบอทเข้ากลุ่ม'}</li>
+      <li>พิมพ์ <b>/groupid</b> ในกลุ่ม</li>
+      <li>คัดลอกรหัสที่บอทตอบมาใส่ในช่องนี้</li>
+    </ol>
+    ${bot ? `<img class="line-qr" src="https://qr-official.line.me/sid/L/${encodeURIComponent(bot.replace('@', ''))}.png" alt="QR เพิ่มเพื่อนบอท" onerror="this.remove()">` : ''}
+    <label>รหัสกลุ่ม<input name="id" class="ui-input" required pattern="\\s*[CRU][a-fA-F0-9]{32}\\s*" title="ขึ้นต้นด้วย C ตามด้วยตัวอักษรและตัวเลข 32 ตัว" placeholder="C1234567890abcdef" autocomplete="off"></label>
+    <label>ชื่อที่แสดงใน OrgChat<input name="name" class="ui-input" placeholder="เช่น ฝ่ายบัญชี"></label>
+    ${folderField('')}`,
+  async f => {
+    const id = f.elements.id.value.trim();
+    await apiSend('/api/org/line/register-group', 'POST', { group_id: id, group_name: f.elements.name.value.trim() });
+    if (f.elements.folder.value) await saveLineGroup(id, f, true);
+    toast('เพิ่มกลุ่มแล้ว', 'success');
+    loadLineGroups();
+  }, { ok: 'เพิ่มกลุ่ม' });
+}
+
+async function syncLineGroupNames(btn) {
+  btn.disabled = true;
+  try {
+    const { results } = await apiSend('/api/org/line/sync-group-names', 'POST');
+    const lost = results.filter(r => !r.ok).length;
+    toast(`อัปเดตชื่อ ${results.length - lost} กลุ่มแล้ว${lost ? ` หาไม่พบ ${lost} กลุ่ม` : ''}`, lost ? 'info' : 'success');
+    loadLineGroups();
+  } catch (e) { toast(e.message, 'error'); }
+  btn.disabled = false;
+}
+
+/* ── ประกาศ ───────────────────────────────────────────────── */
+
+// ส่งเลย หรือ ตั้งเวลา: ช่องเวลาโผล่เมื่อเลือกตั้งเวลา และปุ่มเปลี่ยนคำตาม
+function lineTiming() {
+  const f = document.querySelector('#lineSend form').elements, later = f.timing.value === 'later';
+  $('lineWhenField').classList.toggle('hidden', !later);
+  f.when.required = later;
+  if (later) {
+    f.when.min = new Date(Date.now() + 6e4 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+    f.when.focus();
+  } else f.when.value = '';
+  $('lineSendBtn').lastElementChild.textContent = later ? 'ตั้งเวลาส่ง' : 'ส่งประกาศ';
+}
+
+function drawLineNews() {
+  const text = document.querySelector('#lineSend form').elements.text.value.trim();
+  $('lineNewsText').textContent = text || 'ข้อความของคุณจะแสดงตรงนี้';
+  $('lineNewsText').classList.toggle('ln-ph', !text);
+}
+
+async function sendLineBroadcast(e) {
+  e.preventDefault();
+  const form = e.target, btn = form.querySelector('.main');
+  const text = form.elements.text.value.trim(), when = form.elements.when.value;
+  const ask = when ? `ส่งวันที่ ${new Date(when).toLocaleString('th-TH', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}` : 'ทุกคนที่เชื่อม LINE กับองค์กรจะได้รับทันที';
+  if (!await showConfirm('ส่งประกาศ', ask, { confirmText: when ? 'ตั้งเวลา' : 'ส่ง' })) return;
+  btn.disabled = true;
+  try {
+    const res = await apiFetch('/api/admin/line/broadcast', { method: 'POST', body: JSON.stringify({ text, schedule_time: when || null }) });
+    if (res.success === false) throw new Error(res.error);
+    toast(when ? 'ตั้งเวลาแล้ว' : 'กำลังส่งประกาศ', 'success');
+    form.reset();
+    lineTiming();
+    drawLineNews();
+    setTimeout(refreshBroadcastHistory, when ? 0 : 2000);
+  } catch (err) {
+    if (err.message !== '__billing_handled__') toast(err.message, 'error');
+  }
+  btn.disabled = false;
+}
+
+const SEND_STATUS = { success: ['ok', 'ส่งแล้ว'], failed: ['bad', 'ส่งไม่สำเร็จ'], pending: ['warn', 'รอส่ง'] };
+const refreshBroadcastHistory = () => {
+  drawLineNews();
+  return fillBox($('broadcastHistoryList'), '/api/admin/line/broadcast-history', ({ history = [] }) => history.map(h => {
+    const [css, label] = SEND_STATUS[String(h.status).toLowerCase()] || ['', escHtml(h.status)];
+    // เวลาที่ตั้งไว้เป็นเวลาไทยอยู่แล้ว ต่างจาก timestamp ที่เป็น UTC
+    const time = h.scheduled_at ? `ตั้งเวลา ${shortTime(h.scheduled_at.replace(' ', 'T'))}` : shortTime(h.timestamp);
+    return `<div class="ui-row ln-sent"><span class="ln-ic ${css}"><i data-lucide="${css === 'warn' ? 'clock' : 'megaphone'}"></i></span><span class="grow"><span class="ln-msg">${escHtml(h.text || h.message)}</span><small>${escHtml(userName(h.username))} · ${time}</small></span><span class="ln-state ${css}">${label}</span></div>`;
+  }).join('') || '<p class="ui-empty">ยังไม่เคยส่งประกาศ</p>');
+};
+
+/* ── การ์ดข่าวที่ส่งเข้า LINE ─────────────────────────────── */
+
+// [สีหลัก, สีหัวการ์ดประกาศ, พื้นป้าย, ตัวอักษรป้าย, สีหลักโพสต์, สีหัวการ์ดโพสต์]
+const CARD_COLORS = {
+  น้ำเงิน: ['#2563EB', '#1B2838', '#EFF6FF', '#2563EB', '#7C3AED', '#7C3AED'],
+  ม่วง: ['#7C3AED', '#2E1065', '#F5F3FF', '#7C3AED', '#8B5CF6', '#581C87'],
+  เขียว: ['#059669', '#064E3B', '#ECFDF5', '#059669', '#10B981', '#047857'],
+  ส้ม: ['#D97706', '#451A03', '#FFFBEB', '#D97706', '#F59E0B', '#78350F'],
+  แดง: ['#E11D48', '#4C0519', '#FFF1F2', '#E11D48', '#F43F5E', '#881337'],
+  ดำ: ['#3B82F6', '#0F172A', '#1E293B', '#60A5FA', '#6366F1', '#18181B'],
+};
+const CARD_KEYS = ['primary_color', 'header_bg', 'badge_bg', 'badge_color', 'feed_primary_color', 'feed_header_bg'];
 
 async function loadFlexSettings() {
-  // U0-2: Skip if user not authenticated
-  if (typeof state === 'undefined' || !state.user) return;
+  $('lineCardPresets').innerHTML ||= Object.entries(CARD_COLORS).map(([name, c]) =>
+    `<button type="button" onclick="applyFlexPreset('${name}')" style="--a:${c[1]};--b:${c[0]}"><i aria-hidden="true"></i>${name}</button>`).join('');
   try {
-    const res = await fetch('/api/org/flex-settings');
-    const data = await res.json();
-    if (data.ok && data.settings) {
-      const s = data.settings;
-      // Populate Announcement inputs
-      if ($('flexPrimaryColor')) $('flexPrimaryColor').value = s.primary_color || '#2563EB';
-      if ($('flexPrimaryColorHex')) $('flexPrimaryColorHex').value = s.primary_color || '#2563EB';
-      if ($('flexHeaderBg')) $('flexHeaderBg').value = s.header_bg || '#1B2838';
-      if ($('flexHeaderBgHex')) $('flexHeaderBgHex').value = s.header_bg || '#1B2838';
-      if ($('flexHeaderIcon')) $('flexHeaderIcon').value = s.header_icon || '📢';
-      if ($('flexHeaderTitle')) $('flexHeaderTitle').value = s.header_title || 'ประกาศใหม่';
-      if ($('flexHeaderSub')) $('flexHeaderSub').value = s.header_sub || 'NEW ANNOUNCEMENT';
-      if ($('flexBadgeBg')) $('flexBadgeBg').value = s.badge_bg || '#EFF6FF';
-      if ($('flexBadgeBgHex')) $('flexBadgeBgHex').value = s.badge_bg || '#EFF6FF';
-      if ($('flexBadgeColor')) $('flexBadgeColor').value = s.badge_color || s.primary_color || '#2563EB';
-      if ($('flexBadgeColorHex')) $('flexBadgeColorHex').value = s.badge_color || s.primary_color || '#2563EB';
-      if ($('flexPortalBtn')) $('flexPortalBtn').value = s.portal_button_text || '💬 ดูในระบบ OrgChat';
-
-      // Populate Feed inputs
-      if ($('flexFeedPrimaryColor')) $('flexFeedPrimaryColor').value = s.feed_primary_color || '#7C3AED';
-      if ($('flexFeedPrimaryColorHex')) $('flexFeedPrimaryColorHex').value = s.feed_primary_color || '#7C3AED';
-      if ($('flexFeedHeaderBg')) $('flexFeedHeaderBg').value = s.feed_header_bg || '#7C3AED';
-      if ($('flexFeedHeaderBgHex')) $('flexFeedHeaderBgHex').value = s.feed_header_bg || '#7C3AED';
-      if ($('flexFeedHeaderIcon')) $('flexFeedHeaderIcon').value = s.feed_header_icon || '✨';
-      if ($('flexFeedHeaderTitle')) $('flexFeedHeaderTitle').value = s.feed_header_title || 'โพสต์ใหม่ใน Feed';
-      if ($('flexFeedHeaderSub')) $('flexFeedHeaderSub').value = s.feed_header_sub || 'NEW FEED POST';
-
-      updateLiveFlexPreview();
-    }
-  } catch (err) {
-    console.error('Failed to load flex settings:', err);
-  }
+    const { settings } = await apiSend('/api/org/flex-settings', 'GET');
+    for (const input of $('lineCardForm').elements) if (settings[input.name] != null) input.value = settings[input.name];
+    drawLineCard();
+  } catch (e) { toast(`เปิดการ์ดไม่ได้: ${e.message}`, 'error'); }
 }
 
-function updateLiveFlexPreview() {
-  const isAnnounce = currentFlexTab === 'announcement';
-
-  const primary = isAnnounce
-    ? ($('flexPrimaryColorHex')?.value || '#2563EB')
-    : ($('flexFeedPrimaryColorHex')?.value || '#7C3AED');
-  
-  const headerBg = isAnnounce
-    ? ($('flexHeaderBgHex')?.value || '#1B2838')
-    : ($('flexFeedHeaderBgHex')?.value || '#7C3AED');
-
-  const headerIcon = isAnnounce
-    ? ($('flexHeaderIcon')?.value || '📢')
-    : ($('flexFeedHeaderIcon')?.value || '✨');
-
-  const headerTitle = isAnnounce
-    ? ($('flexHeaderTitle')?.value || 'ประกาศใหม่')
-    : ($('flexFeedHeaderTitle')?.value || 'โพสต์ใหม่ใน Feed');
-
-  const headerSub = isAnnounce
-    ? ($('flexHeaderSub')?.value || 'NEW ANNOUNCEMENT')
-    : ($('flexFeedHeaderSub')?.value || 'NEW FEED POST');
-
-  const badgeBg = isAnnounce
-    ? ($('flexBadgeBgHex')?.value || '#EFF6FF')
-    : '#F5F3FF';
-
-  const badgeColor = isAnnounce
-    ? ($('flexBadgeColorHex')?.value || primary)
-    : primary;
-
-  const badgeText = isAnnounce ? 'GENERAL' : 'FEED';
-  const portalBtn = $('flexPortalBtn')?.value || '💬 ดูในระบบ OrgChat';
-
-  // Update Preview Elements
-  const prevHeader = $('flexPrevHeader');
-  if (prevHeader) prevHeader.style.backgroundColor = headerBg;
-
-  const prevIcon = $('flexPrevHeaderIcon');
-  if (prevIcon) prevIcon.textContent = headerIcon;
-
-  const prevTitle = $('flexPrevHeaderTitle');
-  if (prevTitle) prevTitle.textContent = headerTitle;
-
-  const prevSub = $('flexPrevHeaderSub');
-  if (prevSub) prevSub.textContent = headerSub;
-
-  const prevBadge = $('flexPrevBadge');
-  if (prevBadge) {
-    prevBadge.textContent = badgeText;
-    prevBadge.style.backgroundColor = badgeBg;
-    prevBadge.style.color = badgeColor;
-  }
-
-  const prevAvatar = $('flexPrevAvatar');
-  if (prevAvatar) prevAvatar.style.backgroundColor = primary;
-
-  const prevBtnPrimary = $('flexPrevBtnPrimary');
-  if (prevBtnPrimary) prevBtnPrimary.style.backgroundColor = primary;
-
-  const prevBtnSecondary = $('flexPrevBtnSecondary');
-  if (prevBtnSecondary) prevBtnSecondary.textContent = portalBtn;
+function applyFlexPreset(name) {
+  if (!name) return;
+  CARD_KEYS.forEach((k, i) => { $('lineCardForm').elements[k].value = CARD_COLORS[name][i].toLowerCase(); });
+  drawLineCard();
 }
 
-function applyFlexPreset(key) {
-  const p = FLEX_PRESETS[key];
-  if (!p) return;
-
-  if ($('flexPrimaryColor')) $('flexPrimaryColor').value = p.primary_color;
-  if ($('flexPrimaryColorHex')) $('flexPrimaryColorHex').value = p.primary_color;
-  if ($('flexHeaderBg')) $('flexHeaderBg').value = p.header_bg;
-  if ($('flexHeaderBgHex')) $('flexHeaderBgHex').value = p.header_bg;
-  if ($('flexHeaderIcon')) $('flexHeaderIcon').value = p.header_icon;
-  if ($('flexHeaderTitle')) $('flexHeaderTitle').value = p.header_title;
-  if ($('flexHeaderSub')) $('flexHeaderSub').value = p.header_sub;
-  if ($('flexBadgeBg')) $('flexBadgeBg').value = p.badge_bg;
-  if ($('flexBadgeBgHex')) $('flexBadgeBgHex').value = p.badge_bg;
-  if ($('flexBadgeColor')) $('flexBadgeColor').value = p.badge_color;
-  if ($('flexBadgeColorHex')) $('flexBadgeColorHex').value = p.badge_color;
-  if ($('flexPortalBtn')) $('flexPortalBtn').value = p.portal_button_text;
-
-  if ($('flexFeedPrimaryColor')) $('flexFeedPrimaryColor').value = p.feed_primary_color;
-  if ($('flexFeedPrimaryColorHex')) $('flexFeedPrimaryColorHex').value = p.feed_primary_color;
-  if ($('flexFeedHeaderBg')) $('flexFeedHeaderBg').value = p.feed_header_bg;
-  if ($('flexFeedHeaderBgHex')) $('flexFeedHeaderBgHex').value = p.feed_header_bg;
-  if ($('flexFeedHeaderIcon')) $('flexFeedHeaderIcon').value = p.feed_header_icon;
-  if ($('flexFeedHeaderTitle')) $('flexFeedHeaderTitle').value = p.feed_header_title;
-  if ($('flexFeedHeaderSub')) $('flexFeedHeaderSub').value = p.feed_header_sub;
-
-  updateLiveFlexPreview();
-  if (typeof toast === 'function') toast(`เลือกชุดสี: ${key.toUpperCase()}`, 'info');
+function drawLineCard() {
+  const f = $('lineCardForm').elements, feed = f.kind.value === 'feed', v = k => f[(feed ? 'feed_' : '') + k].value;
+  $('lineCardForm').querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('hidden', b.dataset.kind !== f.kind.value));
+  $('lineCardForm').querySelectorAll('.ln-color').forEach(l => { l.querySelector('small').textContent = l.firstElementChild.value.toUpperCase(); });
+  const badge = feed ? ['#F5F3FF', v('primary_color'), 'FEED'] : [f.badge_bg.value, f.badge_color.value, 'GENERAL'];
+  $('lineCardPreview').innerHTML = `
+    <div class="top" style="background:${v('header_bg')}"><span>${escHtml(v('header_icon'))}</span><span><b>${escHtml(v('header_title'))}</b><small>${escHtml(v('header_sub'))}</small></span></div>
+    <div>
+      <em style="background:${badge[0]};color:${badge[1]}">${badge[2]}</em>
+      <b>ประชุมทีมประจำเดือน</b>
+      <p>วันศุกร์ 10:00 น. ห้องประชุมใหญ่</p>
+      <span class="btn" style="background:${v('primary_color')};color:#fff">ดูรูปภาพขนาดเต็ม</span>
+      <span class="btn">${escHtml(f.portal_button_text.value)}</span>
+    </div>`;
 }
 
-function switchFlexTab(tab) {
-  currentFlexTab = tab;
-  const isAnnounce = tab === 'announcement';
-
-  const tabAnnounce = $('flex-tab-announcement');
-  const tabFeed = $('flex-tab-feed');
-  const secAnnounce = $('flexControlsAnnouncement');
-  const secFeed = $('flexControlsFeed');
-
-  if (tabAnnounce && tabFeed) {
-    if (isAnnounce) {
-      tabAnnounce.className = 'px-4 py-2 rounded-xl text-xs font-bold bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300';
-      tabFeed.className = 'px-4 py-2 rounded-xl text-xs font-bold text-surface-500 hover:text-surface-900 dark:hover:text-white';
-    } else {
-      tabFeed.className = 'px-4 py-2 rounded-xl text-xs font-bold bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300';
-      tabAnnounce.className = 'px-4 py-2 rounded-xl text-xs font-bold text-surface-500 hover:text-surface-900 dark:hover:text-white';
-    }
-  }
-
-  if (secAnnounce) secAnnounce.classList.toggle('hidden', !isAnnounce);
-  if (secFeed) secFeed.classList.toggle('hidden', isAnnounce);
-
-  updateLiveFlexPreview();
-}
-
-async function saveFlexSettings() {
-  const btn = $('btnSaveFlexSettings');
-  const oldText = btn ? btn.innerHTML : '';
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> กำลังบันทึก...';
-  }
-
-  const payload = {
-    primary_color: $('flexPrimaryColorHex')?.value || '#2563EB',
-    header_bg: $('flexHeaderBgHex')?.value || '#1B2838',
-    header_icon: $('flexHeaderIcon')?.value || '📢',
-    header_title: $('flexHeaderTitle')?.value || 'ประกาศใหม่',
-    header_sub: $('flexHeaderSub')?.value || 'NEW ANNOUNCEMENT',
-    badge_bg: $('flexBadgeBgHex')?.value || '#EFF6FF',
-    badge_color: $('flexBadgeColorHex')?.value || '#2563EB',
-    portal_button_text: $('flexPortalBtn')?.value || '💬 ดูในระบบ OrgChat',
-    feed_primary_color: $('flexFeedPrimaryColorHex')?.value || '#7C3AED',
-    feed_header_bg: $('flexFeedHeaderBgHex')?.value || '#7C3AED',
-    feed_header_icon: $('flexFeedHeaderIcon')?.value || '✨',
-    feed_header_title: $('flexFeedHeaderTitle')?.value || 'โพสต์ใหม่ใน Feed',
-    feed_header_sub: $('flexFeedHeaderSub')?.value || 'NEW FEED POST',
-    card_style: 'modern'
-  };
-
-  try {
-    const res = await fetch('/api/org/flex-settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (data.ok) {
-      if (typeof toast === 'function') toast('บันทึกการออกแบบ LINE Flex Card ขององค์กรสำเร็จแล้ว 🎉', 'success');
-    } else {
-      if (typeof toast === 'function') toast(data.error || 'บันทึกไม่สำเร็จ', 'error');
-    }
-  } catch (err) {
-    console.error('Error saving flex settings:', err);
-    if (typeof toast === 'function') toast('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์', 'error');
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = oldText;
-      if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
-    }
-  }
+async function saveFlexSettings(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target));
+  delete body.kind;
+  await doAction('/api/org/flex-settings', 'POST', { ...body, card_style: 'modern' }, 'บันทึกการ์ดแล้ว');
 }
 
 async function resetFlexSettings() {
-  if (!confirm('ต้องการคืนค่าเริ่มต้นมาตรฐานของ LINE Flex Card สำหรับองค์กรนี้ใช่หรือไม่?')) return;
+  if (!await showConfirm('กลับไปใช้ค่าเริ่มต้น', 'สีและข้อความบนการ์ดจะกลับเป็นแบบเดิมของ OrgChat', { confirmText: 'ใช้ค่าเริ่มต้น' })) return;
+  if (await doAction('/api/org/flex-settings/reset', 'POST', null, 'กลับเป็นค่าเริ่มต้นแล้ว')) loadFlexSettings();
+}
+
+/* ── ตั้งค่าบอท ────────────────────────────────────────────── */
+
+let _botKeys = {};
+let _linePersona = 'default';
+
+async function openLineSettings() {
+  const f = $('lineKeysForm').elements;
   try {
-    const res = await fetch('/api/org/flex-settings/reset', { method: 'POST' });
-    const data = await res.json();
-    if (data.ok) {
-      if (typeof toast === 'function') toast('คืนค่าเริ่มต้นมาตรฐานเรียบร้อยแล้ว ✅', 'success');
-      loadFlexSettings();
-    } else {
-      if (typeof toast === 'function') toast(data.error || 'รีเซ็ตไม่สำเร็จ', 'error');
-    }
-  } catch (err) {
-    console.error('Error resetting flex settings:', err);
-  }
+    const [{ config }, keys] = await Promise.all([apiSend('/api/admin/line/settings', 'GET'), apiSend('/api/org/line/channel-config', 'GET')]);
+    _botKeys = keys;
+    _linePersona = String(config.selected_persona_id || 'default');
+    f.bot_id.value = keys.bot_basic_id || '';
+    f.token.value = keys.channel_access_token_masked;
+    f.secret.value = keys.channel_secret_masked;
+    const id = keys.has_custom_keys ? keys.bot_basic_id : $('view-line-groups').dataset.bot;
+    $('lineBotKind').textContent = keys.has_custom_keys ? 'ใช้บอทขององค์กร' : 'ใช้บอทกลางของ OrgChat';
+    $('lineBotIdText').textContent = id || '';
+    $('lineBotFriend').classList.toggle('hidden', !id);
+    if (id) $('lineBotFriend').href = `https://line.me/R/ti/p/${encodeURIComponent(id)}`;
+    const qr = $('lineBotQr'), qrSrc = id && `https://qr-official.line.me/sid/L/${encodeURIComponent(id.replace('@', ''))}.png`;
+    if (qrSrc && qr.getAttribute('src') !== qrSrc) qr.src = qrSrc;
+    qr.classList.toggle('hidden', !id || qr.dataset.bad === qrSrc);
+    $('btnResetLineBot').classList.toggle('hidden', !keys.has_custom_keys);
+    $('lineWebhookUrlText').textContent = `${location.origin}/api/line/webhook`;
+  } catch (e) { toast(`เปิดการตั้งค่าไม่ได้: ${e.message}`, 'error'); }
+  return loadAdminPersonas();
 }
 
-// Helper to sync color input with hex text input
-function syncFlexColor(pickerId, hexId) {
-  const picker = $(pickerId);
-  const hex = $(hexId);
-  if (picker && hex) {
-    picker.addEventListener('input', () => {
-      hex.value = picker.value.toUpperCase();
-      updateLiveFlexPreview();
-    });
-    hex.addEventListener('input', () => {
-      if (/^#[0-9A-Fa-f]{6}$/.test(hex.value)) {
-        picker.value = hex.value;
-        updateLiveFlexPreview();
-      }
-    });
-  }
-}
-
-// Initialize listeners on DOM load
-document.addEventListener('DOMContentLoaded', () => {
-  syncFlexColor('flexPrimaryColor', 'flexPrimaryColorHex');
-  syncFlexColor('flexHeaderBg', 'flexHeaderBgHex');
-  syncFlexColor('flexBadgeBg', 'flexBadgeBgHex');
-  syncFlexColor('flexBadgeColor', 'flexBadgeColorHex');
-  syncFlexColor('flexFeedPrimaryColor', 'flexFeedPrimaryColorHex');
-  syncFlexColor('flexFeedHeaderBg', 'flexFeedHeaderBgHex');
-
-  // Load flex settings if already on line-manager view
-  setTimeout(loadFlexSettings, 1000);
+// ช่องที่ไม่ได้แก้ส่งเป็นค่าว่าง เซิร์ฟเวอร์จะใช้ค่าเดิม (ที่แสดงเป็นแบบซ่อนบางส่วน)
+const botKeys = f => ({
+  channel_access_token: f.token.value === _botKeys.channel_access_token_masked ? '' : f.token.value.trim(),
+  channel_secret: f.secret.value === _botKeys.channel_secret_masked ? '' : f.secret.value.trim(),
+  bot_basic_id: f.bot_id.value.trim(),
 });
 
-// Window Exports
-window.loadFlexSettings = loadFlexSettings;
-window.updateLiveFlexPreview = updateLiveFlexPreview;
-window.applyFlexPreset = applyFlexPreset;
-window.switchFlexTab = switchFlexTab;
-window.saveFlexSettings = saveFlexSettings;
-window.resetFlexSettings = resetFlexSettings;
-window.switchLineSubTab = switchLineSubTab;
-
-// ─── Segmented Sub-Tab Switcher for LINE Management ──────────────
-function switchLineSubTab(tab = 'groups') {
-  const tabs = {
-    groups: { btn: document.getElementById('line-tab-groups'), sec: document.getElementById('lineTabGroupsPanel') },
-    flex: { btn: document.getElementById('line-tab-flex'), sec: document.getElementById('lineTabFlexPanel') },
-    broadcast: { btn: document.getElementById('line-tab-broadcast'), sec: document.getElementById('lineTabBroadcastPanel') },
-    settings: { btn: document.getElementById('line-tab-settings'), sec: document.getElementById('lineTabSettingsPanel') }
-  };
-
-  const activeClasses = ['bg-white', 'dark:bg-surface-700', 'shadow-sm', 'text-brand-600'];
-  const inactiveClasses = ['text-surface-400'];
-
-  Object.keys(tabs).forEach(k => {
-    const item = tabs[k];
-    const isActive = (k === tab);
-    if (item.btn) {
-      if (isActive) {
-        item.btn.classList.add(...activeClasses);
-        item.btn.classList.remove(...inactiveClasses);
-      } else {
-        item.btn.classList.remove(...activeClasses);
-        item.btn.classList.add(...inactiveClasses);
-      }
-    }
-    if (item.sec) {
-      item.sec.classList.toggle('hidden', !isActive);
-      if (isActive) {
-        item.sec.classList.remove('animate-in', 'fade-in', 'duration-200');
-        void item.sec.offsetWidth;
-        item.sec.classList.add('animate-in', 'fade-in', 'duration-200');
-      }
-    }
-  });
-
-  if (tab === 'groups') {
-    if (typeof loadLineGroups === 'function') loadLineGroups(true);
-    if (typeof loadGoogleFoldersForGroupRegister === 'function') loadGoogleFoldersForGroupRegister();
-  } else if (tab === 'flex') {
-    if (typeof loadFlexSettings === 'function') loadFlexSettings();
-    if (typeof updateLiveFlexPreview === 'function') updateLiveFlexPreview();
-  } else if (tab === 'broadcast') {
-    if (typeof refreshBroadcastHistory === 'function') refreshBroadcastHistory();
-  }
-  if (typeof initIcons === 'function') {
-    initIcons();
-  } else if (window.lucide && typeof window.lucide.createIcons === 'function') {
-    window.lucide.createIcons();
+// เลือกบุคลิกแล้วบันทึกทันที
+async function saveLineSettings(e) {
+  e.preventDefault();
+  const radios = e.target.elements.persona, id = radios.value;
+  try {
+    await apiSend('/api/admin/line/settings', 'POST', { selected_persona_id: id });
+    _linePersona = id;
+    toast('เปลี่ยนบุคลิกแล้ว', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+    radios.value = _linePersona;
   }
 }
-window.switchLineSubTab = switchLineSubTab;
+
+async function saveLineKeys(e) {
+  e.preventDefault();
+  const keys = botKeys(e.target.elements);
+  if (!keys.channel_access_token && !keys.channel_secret && keys.bot_basic_id === (_botKeys.bot_basic_id || '')) return toast('ยังไม่ได้แก้อะไร', 'info');
+  try {
+    await apiSend('/api/org/line/channel-config', 'POST', { ...keys, is_active: 1 });
+    toast('บันทึกบอทแล้ว', 'success');
+    openLineSettings();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function testOrgLineConnection(btn) {
+  const f = $('lineKeysForm').elements;
+  btn.disabled = true;
+  try {
+    const { bot_info: bot } = await apiSend('/api/org/line/channel-config/test', 'POST', { channel_access_token: botKeys(f).channel_access_token });
+    toast(`เชื่อมต่อกับ ${bot.displayName} ได้`, 'success');
+    if (!f.bot_id.value) f.bot_id.value = bot.basicId || '';
+  } catch (e) { toast(e.message, 'error'); }
+  btn.disabled = false;
+}
+
+async function resetOrgLineBot() {
+  if (!await showConfirm('กลับไปใช้บอทกลาง', 'ระบบจะลบรหัสบอทขององค์กร', { type: 'danger', confirmText: 'ใช้บอทกลาง' })) return;
+  if (await doAction('/api/org/line/channel-config', 'DELETE', null, 'ใช้บอทกลางแล้ว')) openLineSettings();
+}
+
+/* ── บุคลิกของ AI ─────────────────────────────────────────── */
+
+let _adminPersonas = [];
+
+// เลือกได้ทีละบุคลิก ปุ่มดินสอเปิดแก้ (บุคลิกของระบบเปิดดูได้อย่างเดียว)
+const personaRow = (id, avatar, name, about, i) => {
+  const look = i != null && _adminPersonas[i].created_by === 'System' && !state.isSuperAdmin ? 'ดู' : 'แก้';
+  return `
+  <div class="ui-row ln-persona">
+    <label class="grow"><input type="radio" name="persona" value="${escHtml(id)}"${id === _linePersona ? ' checked' : ''}>${avatar}
+      <span class="ln-pt"><b>${escHtml(name)}</b><small>${escHtml(about)}</small></span><em>ใช้อยู่</em></label>
+    ${i == null ? '' : `<button type="button" class="ui-icon" onclick="openPersona(${i})" title="${look}บุคลิก ${escHtml(name)}" aria-label="${look}บุคลิก ${escHtml(name)}"><i data-lucide="${look === 'ดู' ? 'eye' : 'pencil'}"></i></button>`}
+  </div>`;
+};
+const loadAdminPersonas = () => fillBox($('adminPersonaList'), '/api/admin/personas', ({ personas = [] }) => {
+  _adminPersonas = personas;
+  return personaRow('default', '<span class="ui-avatar ln-default"><i data-lucide="sparkles"></i></span>', 'ค่าเริ่มต้น', 'บุคลิกพื้นฐานของ OrgChat')
+    + personas.map((p, i) => personaRow(String(p.id), personAvatar({ avatar_url: p.avatar_url, display_name: p.name }), p.name, p.description || '', i)).join('');
+});
+
+function openPersona(i) {
+  const p = _adminPersonas[i] || {};
+  if (p.created_by === 'System' && !state.isSuperAdmin) {
+    openInfoModal(p.name, `<p>${escHtml(p.description || '')}</p><p class="doc-text">${escHtml(p.system_prompt || '')}</p><small>บุคลิกของระบบ แก้ไม่ได้</small>`);
+    return;
+  }
+  const url = `/api/admin/personas${p.id ? `/${p.id}` : ''}`;
+  openFormModal(p.id ? p.name : 'เพิ่มบุคลิก', `
+    <label>ชื่อ<input name="name" class="ui-input" required value="${escHtml(p.name || '')}" placeholder="เช่น ผู้ช่วยบัญชี"></label>
+    <label>คำอธิบายสั้น<input name="description" class="ui-input" value="${escHtml(p.description || '')}"></label>
+    <label>AI ต้องทำอะไร และตอบแบบไหน<textarea name="prompt" class="ui-input" rows="7" required>${escHtml(p.system_prompt || '')}</textarea></label>
+    <div class="ln-pic">
+      <span class="ui-avatar">${p.avatar_url ? `<img src="${_safeUrl(p.avatar_url)}" alt="">` : '<i data-lucide="user"></i>'}</span>
+      <span class="grow"><b>รูปโปรไฟล์</b><small>ไม่ใส่ก็ได้</small></span>
+      <span class="ln-pic-acts">
+        <label class="ui-btn"><input type="file" accept="image/*" class="sr-only" onchange="pickPersonaPic(this)">${p.avatar_url ? 'เปลี่ยนรูป' : 'เลือกรูป'}</label>
+        <button type="button" class="ui-link${p.avatar_url ? '' : ' hidden'}" onclick="dropPersonaPic(this)">ลบรูป</button>
+      </span>
+      <input type="hidden" name="icon" value="${escHtml(p.avatar_url || '')}">
+    </div>`,
+  async f => {
+    const pic = f.querySelector('.ln-pic input[type=file]');
+    if (pic._blob) {
+      const body = new FormData();
+      body.append('file', pic._blob, `persona.${pic._blob.type.split('/')[1]}`);
+      const res = await apiFetch('/api/org/upload-logo', { method: 'POST', body });
+      if (!res.ok) throw new Error(res.error || 'อัปโหลดรูปไม่สำเร็จ');
+      f.elements.icon.value = res.url;
+    }
+    await apiSend(url, p.id ? 'PUT' : 'POST', Object.fromEntries(new FormData(f)));
+    toast('บันทึกแล้ว', 'success');
+    openLineSettings();
+  }, {
+    remove: p.id && (async () => {
+      if (!await showConfirm('ลบบุคลิก', p.name, { type: 'danger', confirmText: 'ลบ' })) return false;
+      await apiSend(url, 'DELETE');
+      toast('ลบแล้ว', 'success');
+      openLineSettings();
+    }),
+  });
+}
+
+Object.assign(paneLoaders, { lineGroups: loadLineGroups, lineSend: refreshBroadcastHistory, lineCard: loadFlexSettings, lineBot: openLineSettings });
+
+// รูปบุคลิก: ตัดตรงกลางเป็นสี่เหลี่ยม ย่อเหลือ 256 px แล้วค่อยอัปโหลดตอนกดบันทึก
+async function pickPersonaPic(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const box = input.closest('.ln-pic');
+  try {
+    if (!file.type.startsWith('image/')) throw new Error('ไฟล์นี้ไม่ใช่รูป เลือกไฟล์ PNG หรือ JPG');
+    const img = await createImageBitmap(file);
+    const side = Math.min(img.width, img.height), canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    canvas.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+    input._blob = await new Promise(r => canvas.toBlob(r, 'image/webp', 0.9));
+    box.querySelector('.ui-avatar').innerHTML = `<img src="${URL.createObjectURL(input._blob)}" alt="">`;
+    input.parentElement.lastChild.textContent = 'เปลี่ยนรูป';
+    box.querySelector('button').classList.remove('hidden');
+  } catch (e) {
+    toast(e.message.startsWith('ไฟล์') ? e.message : 'เปิดรูปนี้ไม่ได้ ลองรูปอื่น', 'error');
+  }
+  input.value = '';
+}
+
+function dropPersonaPic(btn) {
+  const box = btn.closest('.ln-pic'), input = box.querySelector('input[type=file]');
+  input._blob = null;
+  box.querySelector('[name=icon]').value = '';
+  box.querySelector('.ui-avatar').innerHTML = '<i data-lucide="user"></i>';
+  input.parentElement.lastChild.textContent = 'เลือกรูป';
+  btn.classList.add('hidden');
+  initIcons();
+}

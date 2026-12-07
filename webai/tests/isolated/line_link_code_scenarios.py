@@ -86,10 +86,15 @@ check("after confirmation the same code moves it", r.status_code == 200 and owne
 
 # ---- 5) magic-link page: Google button (config present) and endpoint --------------------------------
 RA.GOOGLE_AUTH_AVAILABLE = True
-page = RA.render_login_page("tok-xyz")
+def link_page():
+    with app.test_request_context():
+        return RA.render_login_page("tok-xyz")
+
+
+page = link_page()
 check("link page shows the Google button when Google login is configured", "gBtnWrap" in page and "/line/link_magic/google" in page)
 RA.GOOGLE_AUTH_AVAILABLE = False
-check("…and hides it when Google login is not configured", "gBtnWrap" not in RA.render_login_page("tok-xyz"))
+check("…and hides it when Google login is not configured", "gBtnWrap" not in link_page())
 RA.GOOGLE_AUTH_AVAILABLE = True
 
 LINE_G = "U" + "c3" * 16 + "c"
@@ -124,7 +129,7 @@ r = g()
 check("unverified Google email rejected", r.status_code == 400 and owner(LINE_G) is None)
 state["verified"] = True
 r = g()
-check("Google proof binds the bot LINE to the password-less account", r.status_code == 200 and owner(LINE_G) == "gonly" and (r.get_json() or {}).get("html"), f"{r.status_code} {r.get_data(as_text=True)[:150]}")
+check("Google proof binds the bot LINE to the password-less account", r.status_code == 200 and owner(LINE_G) == "gonly", f"{r.status_code} {r.get_data(as_text=True)[:150]}")
 r = g()
 check("link token is single-use after Google binding", r.status_code == 400)
 # conflict + confirm via Google

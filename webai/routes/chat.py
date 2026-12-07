@@ -261,7 +261,8 @@ def dashboard_data():
             if not cat_id or cat_id in visible_cat_ids:
                 filtered_recent.append(f)
                 
-        recent_files = sorted(filtered_recent, key=lambda x: x.get('uploaded_at', ''), reverse=True)[:5]
+        # ไฟล์ในคลังเก็บเวลาอัปโหลดไว้ที่ timestamp (ไม่มี uploaded_at)
+        recent_files = sorted(filtered_recent, key=lambda x: x.get('timestamp') or x.get('uploaded_at') or '', reverse=True)[:5]
         
         # 8. Unread Notifications Count
         import notification_db
@@ -306,6 +307,11 @@ def dashboard_data():
     })
 
 
+# สรุปประจำวันของหน้าหลัก: เก็บไว้ใช้ซ้ำ ถาม AI ใหม่เมื่อกิจกรรมเปลี่ยนหรือครบ 6 ชั่วโมง
+_BRIEFING_CACHE = {}
+_BRIEFING_TTL = 6 * 3600
+
+
 @chat_bp.route("/api/dashboard/briefing")
 @login_required
 @_limiter.limit("10 per minute; 30 per hour")
@@ -336,15 +342,16 @@ def dashboard_briefing():
 - ความยาวไม่เกิน 1-2 ประโยคสั้นๆ เพื่อให้สแกนอ่านได้ทันที:"""
 
     _org_id = get_current_org_id()
-    _allowed, _used, _limit = billing.check_and_increment(_org_id, "ai_query_count")
+    _key = (_org_id, user, hashlib.sha1(context.encode("utf-8")).hexdigest())
+    _hit = _BRIEFING_CACHE.get(_key)
+    if _hit and time.time() - _hit[1] < _BRIEFING_TTL:
+        return jsonify({"ok": True, "briefing": _hit[0]})
+
+    # ระบบเรียกเองตอนเปิดหน้าหลัก ผู้ใช้ไม่ได้ถาม จึงไม่หักโควตา AI แต่ถ้าโควตาเต็มแล้วก็ไม่สรุปให้
+    # และไม่เด้งชวนอัปเกรดทุกครั้งที่เปิดหน้าหลัก
+    _allowed, _used, _limit = billing.check_usage_allowed(_org_id, "ai_query_count")
     if not _allowed:
-        return jsonify({
-            "ok": False,
-            "error": "usage_limit_reached",
-            "message": f"คุณใช้ AI ถามตอบครบ {_limit} ครั้งแล้วในเดือนนี้ค่ะ กรุณา <a href='/billing' class='underline font-semibold'>อัปเกรด Plan</a> เพื่อใช้งานต่อได้เลยค่ะ",
-            "current_plan": billing.get_effective_plan(_org_id),
-            "upgrade_url": "/billing",
-        }), 403
+        return jsonify({"ok": False, "error": "quota", "used": _used, "limit": _limit})
 
     try:
         # ใช้ ai_providers ใหม่แทน genai.GenerativeModel เก่า
@@ -354,6 +361,10 @@ def dashboard_briefing():
             if chunk: briefing += chunk
         briefing = ai_providers.strip_think_tags(briefing)
         briefing = ai_providers.clean_stray_cjk(briefing).strip()
+        if briefing and not briefing.startswith("⚠"):
+            if len(_BRIEFING_CACHE) > 500:
+                _BRIEFING_CACHE.clear()
+            _BRIEFING_CACHE[_key] = (briefing, time.time())
         return jsonify({"ok": True, "briefing": briefing})
     except Exception as e:
         logger.error(f"Briefing Error: {e}")
@@ -1304,7 +1315,7 @@ def handle_bot_response(cid, user_text, ctype, original_sender=None, image_data=
         selected_persona_id = org_personas.get(str(org_id), "default")
         persona = None
         if selected_persona_id and str(selected_persona_id).isdigit():
-            persona = database.get_persona(int(selected_persona_id))
+            persona = database.get_persona(int(selected_persona_id), org_id)  # เฉพาะบุคลิกขององค์กรนี้
 
         p_name = persona.get('name') if persona else 'น้องพั้น'
         identity_safety = (
@@ -1519,27 +1530,42 @@ def handle_typing_socket(data):
     emit('is_typing', {"username": user, "id": cid, "type": ctype}, room=room, include_self=False)
 
 
+# ไวท์บอร์ด: ห้องแยกต่อองค์กร และเฉพาะคนที่ล็อกอินแล้ว (เดิมทุกองค์กรอยู่ห้องเดียวกัน whiteboard_global)
+def _whiteboard_room():
+    if not session.get("user"):
+        return None
+    org_id = get_current_org_id()
+    return f"whiteboard_org_{org_id}" if org_id else None
+
+
 @socketio.on('join_whiteboard')
 def on_join_whiteboard():
-    join_room('whiteboard_global')
+    room = _whiteboard_room()
+    if room:
+        join_room(room)
 
 
 @socketio.on('draw')
 def handle_draw(data):
     # data: {x0, y0, x1, y1, color, size}
-    emit('draw_update', data, room='whiteboard_global', include_self=False)
+    room = _whiteboard_room()
+    if room:
+        emit('draw_update', data, room=room, include_self=False)
 
 
 @socketio.on('whiteboard_cursor')
 def handle_wb_cursor(data):
-    if "user" in session:
+    room = _whiteboard_room()
+    if room and isinstance(data, dict):
         data["username"] = session["user"]
-        emit('wb_cursor_update', data, room='whiteboard_global', include_self=False)
+        emit('wb_cursor_update', data, room=room, include_self=False)
 
 
 @socketio.on('clear_whiteboard')
 def handle_clear_whiteboard():
-    emit('whiteboard_cleared', room='whiteboard_global', include_self=False)
+    room = _whiteboard_room()
+    if room:
+        emit('whiteboard_cleared', room=room, include_self=False)
 
 
 @chat_bp.route("/api/chat/typing", methods=["GET"])

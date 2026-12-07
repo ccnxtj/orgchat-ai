@@ -177,7 +177,7 @@ def get_line_groups_for_org(org_id: int, only_enabled: bool = True) -> list:
     conn = _get_conn()
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
-    query = "SELECT group_id, group_name, owner_username, created_at, line_real_name, line_picture_url, bot_enabled FROM line_group_mappings WHERE org_id = ?"
+    query = "SELECT group_id, group_name, owner_username, created_at, line_real_name, line_picture_url, bot_enabled, default_folder_id, default_folder_name FROM line_group_mappings WHERE org_id = ?"
     if only_enabled:
         query += " AND COALESCE(bot_enabled, 1) = 1"
     query += " ORDER BY created_at DESC"
@@ -273,7 +273,7 @@ def signup_create_user_and_org(username: str, password: str, display_name: str, 
         )
         # Create organization default room and add the user
         cursor.execute(
-            "INSERT INTO chat_rooms (name, owner, organization_id) VALUES ('กลุ่มทั่วไป (General)', 'system', ?)",
+            "INSERT INTO chat_rooms (name, owner, organization_id) VALUES ('กลุ่มทั่วไป', 'system', ?)",
             (org_id,)
         )
         default_room_id = cursor.lastrowid
@@ -328,7 +328,7 @@ def signup_create_user_and_join_org(
             default_room_id = room_row[0]
         else:
             cursor.execute(
-                "INSERT INTO chat_rooms (name, owner, organization_id) VALUES ('กลุ่มทั่วไป (General)', 'system', ?)",
+                "INSERT INTO chat_rooms (name, owner, organization_id) VALUES ('กลุ่มทั่วไป', 'system', ?)",
                 (org_id,)
             )
             default_room_id = cursor.lastrowid
@@ -372,7 +372,7 @@ def create_organization(name: str, owner_username: str) -> tuple:
     
     # Create default room for this organization and add the owner
     cursor.execute(
-        "INSERT INTO chat_rooms (name, owner, organization_id) VALUES ('กลุ่มทั่วไป (General)', 'system', ?)",
+        "INSERT INTO chat_rooms (name, owner, organization_id) VALUES ('กลุ่มทั่วไป', 'system', ?)",
         (org_id,)
     )
     default_room_id = cursor.lastrowid
@@ -1452,14 +1452,14 @@ def get_org_announcements(org_id):
     conn = _get_conn()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, title, content, priority, created_by, datetime(created_at, 'localtime')
-        FROM org_announcements
-        WHERE organization_id = ?
-        ORDER BY id DESC LIMIT 50
+        SELECT a.id, a.title, a.content, a.priority, a.created_by, a.created_at, p.display_name
+        FROM org_announcements a LEFT JOIN user_profiles p ON p.username = a.created_by COLLATE NOCASE
+        WHERE a.organization_id = ?
+        ORDER BY a.id DESC LIMIT 50
     """, (org_id,))
     rows = cursor.fetchall()
     conn.close()
-    return [{"id": r[0], "title": r[1], "content": r[2], "priority": r[3], "created_by": r[4], "created_at": r[5]} for r in rows]
+    return [{"id": r[0], "title": r[1], "content": r[2], "priority": r[3], "created_by": r[4], "created_at": r[5], "created_by_name": r[6] or r[4]} for r in rows]
 
 def delete_org_announcement(ann_id, org_id):
     conn = _get_conn()

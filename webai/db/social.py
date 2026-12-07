@@ -337,6 +337,9 @@ def kanban_init_db():
     except sqlite3.OperationalError: pass
     try: cursor.execute("ALTER TABLE kanban_columns ADD COLUMN org_id INTEGER NOT NULL DEFAULT 1")
     except sqlite3.OperationalError: pass
+    # คอลัมน์เริ่มต้นเดิมเป็นภาษาอังกฤษ เปลี่ยนเฉพาะชุดที่ระบบสร้างและยังไม่มีใครแก้ชื่อ
+    for old, new in (("To Do", "รอทำ"), ("In Progress", "กำลังทำ"), ("Done", "เสร็จแล้ว")):
+        cursor.execute("UPDATE kanban_columns SET title=? WHERE title=? AND created_by='System'", (new, old))
 
     conn.commit()
     conn.close()
@@ -344,9 +347,9 @@ def kanban_init_db():
 def _kanban_seed_defaults(cursor, org_id: int):
     """Seed 3 default columns for an org that has none."""
     defaults = [
-        ("To Do", 0, "#6366f1"),
-        ("In Progress", 1, "#f59e0b"),
-        ("Done", 2, "#10b981"),
+        ("รอทำ", 0, "#6366f1"),
+        ("กำลังทำ", 1, "#f59e0b"),
+        ("เสร็จแล้ว", 2, "#10b981"),
     ]
     for title, pos, color in defaults:
         cursor.execute(

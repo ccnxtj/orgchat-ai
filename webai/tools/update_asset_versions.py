@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """OrgChat AI — Automated Asset Versioning & Cache Buster Tool (R6)
 
-Calculates content hashes for all static assets referenced in templates/index.html
+Calculates content hashes for all static assets referenced in templates
 and static/sw.js, updating ?v=<hash[:8]> automatically so browsers and Service Workers
 always receive fresh assets immediately after changes without manual version bumps.
 
@@ -46,29 +46,22 @@ def get_file_hash(rel_path: str) -> str:
 
 
 def update_template_assets(check_only: bool = False) -> tuple[int, int]:
-    """Updates ?v=<hash> in templates/index.html."""
-    index_path = WEBAI_DIR / "templates" / "index.html"
-    if not index_path.exists():
-        return 0, 0
-
-    text = index_path.read_text(encoding="utf-8")
+    """Updates ?v=<hash> in every template."""
     # Matches href="/static/...css?v=..." or src="/static/...js?v=..."
-    pattern = re.compile(r'((?:href|src)=["\'](/static/[^"\']+?)\?v=([^"\']+)["\'])')
-    matches = pattern.findall(text)
-
-    updated_count = 0
-    new_text = text
-    for full, asset_path, old_v in matches:
-        file_hash = get_file_hash(asset_path)
-        if file_hash and file_hash != old_v:
-            new_val = f'{full.split("=")[0]}="{asset_path}?v={file_hash}"'
-            new_text = new_text.replace(full, new_val)
-            updated_count += 1
-
-    if updated_count > 0 and not check_only:
-        index_path.write_text(new_text, encoding="utf-8")
-
-    return len(matches), updated_count
+    pattern = re.compile(r"""((?:href|src)=["'])(/static/[^"'?]+)\?v=([^"']+)""")
+    total = updated = 0
+    for path in sorted((WEBAI_DIR / "templates").glob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        new_text = text
+        for attr, asset_path, old_v in pattern.findall(text):
+            total += 1
+            file_hash = get_file_hash(asset_path)
+            if file_hash and file_hash != old_v:
+                new_text = new_text.replace(f"{attr}{asset_path}?v={old_v}", f"{attr}{asset_path}?v={file_hash}")
+                updated += 1
+        if new_text != text and not check_only:
+            path.write_text(new_text, encoding="utf-8")
+    return total, updated
 
 
 def update_sw_cache(check_only: bool = False) -> bool:
@@ -105,7 +98,7 @@ def main():
 
     print("=" * 60)
     print("📦 OrgChat AI Asset Versioning Tool (R6)")
-    print(f"📊 Scanned {total} static asset references in index.html")
+    print(f"📊 Scanned {total} static asset references in templates")
     if args.check:
         print(f"🔍 Status: {updated} asset(s) and SW cache require version update.")
     else:

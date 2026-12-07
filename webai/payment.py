@@ -43,6 +43,18 @@ def assert_live_mode():
         )
 
 
+# หน้าชำระเงินของ Stripe ให้เข้ากับเว็บ: สีปุ่มน้ำเงินหลัก พื้นฝั่งสรุปยอดสีฟ้าอ่อนแบบแผงสรุปในแอป
+# Prompt ไม่มีให้เลือก ใช้ Chakra Petch ซึ่งเป็นไทยไม่มีหัวเหมือนกัน
+# ชื่อบัญชีในข้อความยินยอม และไอคอน ตั้งใน Stripe Dashboard (Settings > Business > Public details, Branding)
+BRANDING = {
+    "display_name": "OrgChat",
+    "button_color": "#2563eb",
+    "background_color": "#dce8ff",
+    "border_style": "rounded",
+    "font_family": "chakra_petch",
+}
+
+
 def create_checkout_session(org_id: int, plan: str, customer_id: str | None,
                              success_url: str, cancel_url: str):
     price_id = PRICE_IDS.get(plan)
@@ -62,6 +74,7 @@ def create_checkout_session(org_id: int, plan: str, customer_id: str | None,
             "metadata": {"org_id": str(org_id), "plan": plan}
         },
         "allow_promotion_codes": True,
+        "branding_settings": BRANDING,
         "billing_address_collection": "auto",
         "locale": "th",
     }
@@ -92,7 +105,8 @@ def create_promptpay_checkout(org_id: int, plan: str, customer_id: str | None,
 
     params = {
         "mode": "payment",
-        "payment_method_types": ["promptpay"],
+        # Stripe เลิกรับ payment_method_types แล้ว (API 2026-11): ใช้ allowed_payment_method_types แทน
+        "allowed_payment_method_types": ["promptpay"],
         "line_items": [{"price": price_id, "quantity": 1}],
         "success_url": success_url,
         "cancel_url": cancel_url,
@@ -103,6 +117,7 @@ def create_promptpay_checkout(org_id: int, plan: str, customer_id: str | None,
             "days": "30",
         },
         "locale": "th",
+        "branding_settings": BRANDING,
         "expires_at": int((datetime.now(timezone.utc) + timedelta(hours=23, minutes=50)).timestamp()),
     }
 

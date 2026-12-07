@@ -1,219 +1,100 @@
-// =====================================================================
-// OrgChat AI — Personal Appearance & Custom UI Settings
-// =====================================================================
+// การแสดงผลที่ผู้ใช้เลือกเอง: ฟอนต์ ขนาดตัวอักษร สี เสียง การสั่น
 
-const FONT_MAP = {
-  'Inter': "'Inter', sans-serif",
-  'Anuphan': "'Anuphan', sans-serif",
-  'IBM Plex Sans Thai': "'IBM Plex Sans Thai', sans-serif",
-  'Prompt': "'Prompt', sans-serif",
-  'Kanit': "'Kanit', sans-serif",
-  'Noto Sans Thai': "'Noto Sans Thai', sans-serif",
-  'Krub': "'Krub', sans-serif",
-  'K2D': "'K2D', sans-serif",
-  'Fahkwang': "'Fahkwang', sans-serif",
-  'Mitr': "'Mitr', sans-serif",
-  'Athiti': "'Athiti', sans-serif",
-  'Bai Jamjuree': "'Bai Jamjuree', sans-serif",
-  'Pridi': "'Pridi', serif",
-  'Chakra Petch': "'Chakra Petch', sans-serif",
-  'Sarabun': "'Sarabun', sans-serif",
-  'Niramit': "'Niramit', sans-serif",
-  'Mali': "'Mali', cursive, sans-serif"
-};
+const FONTS = ['Prompt', 'Anuphan', 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Kanit', 'Mitr', 'Athiti', 'Bai Jamjuree', 'Chakra Petch', 'Krub', 'K2D', 'Fahkwang', 'Niramit', 'Mali', 'Sarabun', 'Pridi', 'Inter'];
+const FONT_SIZE_MAP = { small: ['15px', 'เล็ก'], normal: ['16px', 'ปกติ'], large: ['18px', 'ใหญ่'], xl: ['20px', 'ใหญ่มาก'] };
+const ACCENTS = { blue: 'น้ำเงิน', emerald: 'เขียว', amber: 'ส้ม', rose: 'แดง', purple: 'ม่วง' };
+const DEFAULT_FONT = 'Prompt';
+const _loadedFonts = new Set(['Prompt']); // อยู่ใน fonts.css
 
-const FONT_SIZE_MAP = {
-  'small': { size: '13px', label: 'เล็ก (13px)' },
-  'normal': { size: '15px', label: 'ปกติ (15px)' },
-  'large': { size: '16px', label: 'ใหญ่ (16px)' },
-  'xl': { size: '18px', label: 'ใหญ่มาก (18px)' }
-};
-
-let _uiPrefsDebounceTimer = null;
+let _uiPrefsTimer = null;
 let _pendingUIPrefs = {};
-
 function scheduleSyncUIPrefs(changes) {
   Object.assign(_pendingUIPrefs, changes);
-  if (_uiPrefsDebounceTimer) {
-    clearTimeout(_uiPrefsDebounceTimer);
-  }
-  _uiPrefsDebounceTimer = setTimeout(async () => {
-    const payload = { ..._pendingUIPrefs };
+  clearTimeout(_uiPrefsTimer);
+  _uiPrefsTimer = setTimeout(() => {
+    apiFetch('/api/profile/ui-prefs', { method: 'POST', body: JSON.stringify(_pendingUIPrefs) }).catch(e => console.warn('ui-prefs', e));
     _pendingUIPrefs = {};
-    try {
-      if (typeof apiFetch === 'function') {
-        await apiFetch('/api/profile/ui-prefs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-      } else {
-        await fetch('/api/profile/ui-prefs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-      }
-    } catch (e) {
-      console.warn('⚠️ Could not sync UI preferences to server:', e);
-    }
   }, 500);
 }
 
-function initCustomUISettings() {
-  const savedFont = localStorage.getItem('custom_font_family') || 'Sarabun';
-  const savedSize = localStorage.getItem('custom_font_size') || 'normal';
-  const savedAccent = localStorage.getItem('custom_accent_color') || 'indigo';
-
-  setCustomFont(savedFont, false, false);
-  setCustomFontSize(savedSize, false, false);
-  setCustomAccent(savedAccent, false, false);
-
-  // Sound & Haptic switches sync
-  const soundToggle = document.getElementById('soundFxToggle');
-  if (soundToggle && window.soundEngine) {
-    soundToggle.checked = window.soundEngine.soundEnabled;
-    soundToggle.onchange = (e) => {
-      window.soundEngine.soundEnabled = e.target.checked;
-      localStorage.setItem('orgchat_sound_fx', e.target.checked);
-      if (e.isTrusted && e.target.checked) window.soundEngine.playSendChime();
-    };
+function setCustomFont(font, save = true, syncServer = true) {
+  if (!FONTS.includes(font)) font = DEFAULT_FONT;
+  if (!_loadedFonts.has(font)) {
+    _loadedFonts.add(font);
+    document.head.appendChild(Object.assign(document.createElement('link'), {
+      rel: 'stylesheet',
+      href: `https://fonts.googleapis.com/css2?family=${font.replace(/ /g, '+')}:wght@400;500;600&display=swap`,
+    }));
   }
-
-  const hapticToggle = document.getElementById('hapticFxToggle');
-  if (hapticToggle && window.soundEngine) {
-    hapticToggle.checked = window.soundEngine.hapticEnabled;
-    hapticToggle.onchange = (e) => {
-      window.soundEngine.hapticEnabled = e.target.checked;
-      localStorage.setItem('orgchat_haptic_fx', e.target.checked);
-      if (e.isTrusted && e.target.checked) window.soundEngine.triggerHaptic('success');
-    };
-  }
+  const family = `'${font}', 'Prompt', sans-serif`; // Inter ไม่มีตัวอักษรไทย จึงต่อด้วย Prompt
+  document.documentElement.style.setProperty('--user-font-family', family);
+  document.documentElement.style.setProperty('--num', font === 'Prompt' ? '' : family);
+  document.body.style.fontFamily = family;
+  if (save) localStorage.setItem('custom_font_family', font);
+  if (syncServer) scheduleSyncUIPrefs({ font });
+  $('lookFont').value = font;
 }
 
-function setCustomFont(fontName, save = true, syncServer = true) {
-  const fontCss = FONT_MAP[fontName] || FONT_MAP['Sarabun'];
-  document.documentElement.style.setProperty('--user-font-family', fontCss);
-  document.body.style.fontFamily = fontCss;
-
-  if (save) localStorage.setItem('custom_font_family', fontName);
-  if (syncServer && FONT_MAP[fontName]) scheduleSyncUIPrefs({ font: fontName });
-
-  document.querySelectorAll('.custom-font-btn').forEach(btn => {
-    btn.classList.remove('border-indigo-500', 'ring-2', 'ring-indigo-500/20', 'bg-indigo-50/50', 'dark:bg-indigo-950/20');
-  });
-
-  const activeBtn = document.getElementById(`fontBtn-${fontName}`);
-  if (activeBtn) {
-    activeBtn.classList.add('border-indigo-500', 'ring-2', 'ring-indigo-500/20', 'bg-indigo-50/50', 'dark:bg-indigo-950/20');
-  }
+function setCustomFontSize(size, save = true, syncServer = true) {
+  if (!FONT_SIZE_MAP[size]) size = 'normal';
+  document.documentElement.style.fontSize = FONT_SIZE_MAP[size][0];
+  if (save) localStorage.setItem('custom_font_size', size);
+  if (syncServer) scheduleSyncUIPrefs({ size });
+  $('lookSize').value = size;
 }
 
-function setCustomFontSize(sizeKey, save = true, syncServer = true) {
-  const sizeObj = FONT_SIZE_MAP[sizeKey] || FONT_SIZE_MAP['normal'];
-  document.documentElement.style.fontSize = sizeObj.size;
-
-  if (save) localStorage.setItem('custom_font_size', sizeKey);
-  if (syncServer && FONT_SIZE_MAP[sizeKey]) scheduleSyncUIPrefs({ size: sizeKey });
-
-  const displayEl = document.getElementById('fontSizeDisplay');
-  if (displayEl) displayEl.textContent = sizeObj.label;
-
-  document.querySelectorAll('.custom-size-btn').forEach(btn => {
-    btn.classList.remove('bg-indigo-600', 'text-white', 'border-indigo-600');
-    btn.classList.add('border-surface-200', 'dark:border-surface-700', 'text-surface-700', 'dark:text-surface-300');
-  });
-
-  const activeBtn = document.getElementById(`fontSizeBtn-${sizeKey}`);
-  if (activeBtn) {
-    activeBtn.classList.remove('border-surface-200', 'dark:border-surface-700', 'text-surface-700', 'dark:text-surface-300');
-    activeBtn.classList.add('bg-indigo-600', 'text-white', 'border-indigo-600');
-  }
+// สีจริงอยู่ใน page.css (:root[data-accent])
+function setCustomAccent(accent, save = true, syncServer = true) {
+  if (!ACCENTS[accent]) accent = 'blue'; // ค่าเดิม indigo ก็เป็นสีน้ำเงิน
+  document.documentElement.dataset.accent = accent;
+  if (save) localStorage.setItem('custom_accent_color', accent);
+  if (syncServer) scheduleSyncUIPrefs({ accent });
+  const radio = document.querySelector(`#lookAccent [value="${accent}"]`);
+  if (radio) radio.checked = true;
 }
 
-function setCustomAccent(colorName, save = true, syncServer = true) {
-  if (save) localStorage.setItem('custom_accent_color', colorName);
-  if (syncServer) scheduleSyncUIPrefs({ accent: colorName });
-
-  document.querySelectorAll('.custom-accent-btn').forEach(btn => {
-    btn.classList.remove('ring-4', 'ring-offset-2', 'ring-slate-400');
-    const check = btn.querySelector('.accent-check');
-    if (check) check.classList.add('hidden');
-  });
-
-  const activeBtn = document.getElementById(`accentBtn-${colorName}`);
-  if (activeBtn) {
-    activeBtn.classList.add('ring-4', 'ring-offset-2', 'ring-slate-400');
-    const check = activeBtn.querySelector('.accent-check');
-    if (check) check.classList.remove('hidden');
+// ค่าจากเซิร์ฟเวอร์มาก่อน ถ้ายังไม่เคยมีให้ส่งค่าในเครื่องขึ้นไป
+function syncUIPrefsFromServer(prefs) {
+  if (!prefs) return;
+  const { font, size, accent } = prefs;
+  if (font || size || accent) {
+    if (font) setCustomFont(font, true, false);
+    if (size) setCustomFontSize(size, true, false);
+    if (accent) setCustomAccent(accent, true, false);
+    return;
   }
+  const local = { font: localStorage.getItem('custom_font_family'), size: localStorage.getItem('custom_font_size'), accent: localStorage.getItem('custom_accent_color') };
+  const known = Object.fromEntries(Object.entries(local).filter(([, v]) => v));
+  if (Object.keys(known).length) scheduleSyncUIPrefs(known);
 }
 
-function syncUIPrefsFromServer(serverPrefs) {
-  if (!serverPrefs || typeof serverPrefs !== 'object') return;
-
-  const localFont = localStorage.getItem('custom_font_family');
-  const localSize = localStorage.getItem('custom_font_size');
-  const localAccent = localStorage.getItem('custom_accent_color');
-
-  const serverFont = serverPrefs.font;
-  const serverSize = serverPrefs.size;
-  const serverAccent = serverPrefs.accent;
-
-  const hasServerPrefs = !!(serverFont || serverSize || serverAccent);
-  const hasLocalPrefs = !!(localFont || localSize || localAccent);
-
-  if (hasServerPrefs) {
-    // Server values win. Apply to DOM and update localStorage cache without bouncing back.
-    if (serverFont && FONT_MAP[serverFont]) {
-      setCustomFont(serverFont, true, false);
-    }
-    if (serverSize && FONT_SIZE_MAP[serverSize]) {
-      setCustomFontSize(serverSize, true, false);
-    }
-    if (serverAccent) {
-      setCustomAccent(serverAccent, true, false);
-    }
-  } else if (hasLocalPrefs) {
-    // Migration: user already had custom preferences in localStorage before server-sync existed.
-    // Migrate local values to server once.
-    const toMigrate = {};
-    if (localFont && FONT_MAP[localFont]) toMigrate.font = localFont;
-    if (localSize && FONT_SIZE_MAP[localSize]) toMigrate.size = localSize;
-    if (localAccent) toMigrate.accent = localAccent;
-
-    if (Object.keys(toMigrate).length > 0) {
-      scheduleSyncUIPrefs(toMigrate);
-    }
-  }
+function applyLook(save) {
+  const get = key => (save ? null : localStorage.getItem(key));
+  setCustomFont(get('custom_font_family'), save, save);
+  setCustomFontSize(get('custom_font_size'), save, save);
+  setCustomAccent(get('custom_accent_color'), save, save);
 }
-
 function clearCustomUILocalStorage() {
-  localStorage.removeItem('custom_font_family');
-  localStorage.removeItem('custom_font_size');
-  localStorage.removeItem('custom_accent_color');
-
-  // Reset visual appearance back to defaults
-  setCustomFont('Sarabun', false, false);
-  setCustomFontSize('normal', false, false);
-  setCustomAccent('indigo', false, false);
+  ['custom_font_family', 'custom_font_size', 'custom_accent_color'].forEach(k => localStorage.removeItem(k));
+  applyLook(false);
 }
-
 function resetCustomUISettings() {
-  setCustomFont('Sarabun', true, false);
-  setCustomFontSize('normal', true, false);
-  setCustomAccent('indigo', true, false);
-  scheduleSyncUIPrefs({ font: 'Sarabun', size: 'normal', accent: 'indigo' });
-  if (typeof toast === 'function') toast('คืนค่าการแสดงผลเริ่มต้นเรียบร้อย', 'info');
+  applyLook(true);
+  toast('กลับไปใช้ค่าเริ่มต้นแล้ว', 'success');
 }
 
-document.addEventListener('DOMContentLoaded', initCustomUISettings);
+$('lookFont').innerHTML = FONTS.map(f => `<option style="font-family:'${f}'">${f}</option>`).join('');
+$('lookSize').innerHTML = Object.entries(FONT_SIZE_MAP).map(([k, [, label]]) => `<option value="${k}">${label}</option>`).join('');
+$('lookAccent').innerHTML = Object.entries(ACCENTS).map(([k, label]) =>
+  `<label class="ui-check"><input type="radio" name="accent" value="${k}" onchange="setCustomAccent(this.value)"><i data-c="${k}"></i>${label}</label>`).join('');
+applyLook(false);
 
-// Window Exports
-window.setCustomFont = setCustomFont;
-window.setCustomFontSize = setCustomFontSize;
-window.setCustomAccent = setCustomAccent;
-window.resetCustomUISettings = resetCustomUISettings;
-window.initCustomUISettings = initCustomUISettings;
-window.syncUIPrefsFromServer = syncUIPrefsFromServer;
-window.clearCustomUILocalStorage = clearCustomUILocalStorage;
+[['soundFxToggle', 'soundEnabled', 'orgchat_sound_fx', () => soundEngine.playSendChime()],
+  ['hapticFxToggle', 'hapticEnabled', 'orgchat_haptic_fx', () => soundEngine.triggerHaptic('success')]].forEach(([id, prop, key, demo]) => {
+  $(id).checked = soundEngine[prop];
+  $(id).onchange = e => {
+    soundEngine[prop] = e.target.checked;
+    localStorage.setItem(key, e.target.checked);
+    if (e.target.checked) demo();
+  };
+});

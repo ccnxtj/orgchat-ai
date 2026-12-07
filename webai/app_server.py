@@ -190,8 +190,9 @@ def async_startup_tasks():
             cursor = conn.cursor()
             cursor.execute("SELECT id FROM chat_rooms WHERE id = 1")
             if not cursor.fetchone():
-                cursor.execute("INSERT INTO chat_rooms (id, name, owner, organization_id) VALUES (1, 'กลุ่มทั่วไป (General)', 'System', 1)")
+                cursor.execute("INSERT INTO chat_rooms (id, name, owner, organization_id) VALUES (1, 'กลุ่มทั่วไป', 'System', 1)")
 
+            cursor.execute("UPDATE chat_rooms SET name='กลุ่มทั่วไป' WHERE name='กลุ่มทั่วไป (General)'")
             cursor.execute("INSERT OR IGNORE INTO user_profiles (username, display_name, avatar_url) VALUES ('AI-Assistant', 'น้องพั้น (Nong Punch)', 'https://cdn-icons-png.flaticon.com/512/4712/4712035.png')")
             cursor.execute("UPDATE user_profiles SET display_name = 'น้องพั้น (Nong Punch)' WHERE username = 'AI-Assistant'")
             cursor.execute("INSERT OR IGNORE INTO user_settings (username, role) VALUES ('Admin', 'admin')")
@@ -733,127 +734,43 @@ def create_app():
                 logger.error(f"Failed to auto-set Google context in request hook: {context_err}")
 
     # ─── Global Error Handlers ───────────────────────────────
-    ERROR_TEMPLATE = """<!DOCTYPE html>
-<html lang="th">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ขออภัย ระบบขัดข้องชั่วคราว</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com/3.4.16"></script>
-    <style>
-        body { font-family: 'Inter', 'Sarabun', sans-serif; }
-    </style>
-</head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex items-center justify-center p-4">
-    <div class="max-w-md w-full bg-white rounded-3xl p-8 shadow-xl border border-slate-100 text-center">
-        <div class="w-16 h-16 bg-red-50 text-red-500 rounded-2xl flex items-center justify-center mx-auto mb-6">
-            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-            </svg>
-        </div>
-        <h2 class="text-2xl font-bold mb-3 text-slate-900">ขออภัย ระบบขัดข้องชั่วคราว</h2>
-        <p class="text-slate-500 text-sm mb-6 leading-relaxed">
-            {{ error_message }}
-        </p>
-        <div class="flex flex-col gap-2">
-            <a href="/" class="w-full py-2.5 px-4 text-white rounded-xl font-semibold text-sm transition-all shadow-lg text-center bg-blue-600 hover:bg-blue-700">
-                กลับสู่หน้าหลัก
-            </a>
-            <button onclick="window.location.reload()" class="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-sm transition-all text-center">
-                ลองใหม่อีกครั้ง
-            </button>
-        </div>
-    </div>
-</body>
-</html>"""
+    def error_response(code, title, text, error, message=None, mood="no", links=(("กลับหน้าหลัก", "/"),), **extra):
+        if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({"ok": False, "error": error, "message": message or text, **extra}), code
+        from flask import render_template
+        return render_template("message.html", title=title, text=text, mood=mood, links=links), code
+
+    retry = (("ลองใหม่", ""), ("กลับหน้าหลัก", "/"))
 
     @app.errorhandler(429)
     def ratelimit_handler(e):
-        from flask import render_template_string
-        msg = "คุณทำรายการถี่เกินไป กรุณารอสักครู่ (ประมาณ 1 นาที) แล้วลองใหม่อีกครั้งค่ะ"
-        if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({
-                "ok": False,
-                "error": "rate_limit_exceeded",
-                "message": msg
-            }), 429
-        return render_template_string(ERROR_TEMPLATE, error_message=msg), 429
+        return error_response(429, "ขอพักสักครู่", "คุณทำรายการถี่เกินไป รอ 1 นาทีแล้วลองใหม่", "rate_limit_exceeded", mood="busy", links=retry)
 
     @app.errorhandler(500)
     def internal_server_error(e):
-        from flask import render_template_string
         logger.exception("Global 500 Error Handler caught exception:")
-        msg = "เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง หรือติดต่อผู้ดูแลระบบค่ะ"
-        if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({
-                "ok": False,
-                "error": msg,
-                "error_code": "internal_error",
-                "message": msg
-            }), 500
-        return render_template_string(ERROR_TEMPLATE, error_message=msg), 500
+        text = "ระบบมีปัญหา ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ"
+        return error_response(500, "ระบบสะดุด", text, text, mood="busy", links=retry, error_code="internal_error")
 
     @app.errorhandler(sqlite3.OperationalError)
     def sqlite_operational_error(e):
-        from flask import render_template_string
-        err_str = str(e).lower()
-        if "locked" in err_str or "busy" in err_str:
+        if "locked" in str(e).lower() or "busy" in str(e).lower():
             logger.warning(f"⚠️ [DB Busy/Locked] Handled by global handler: {e}")
-            msg = "ระบบกำลังประมวลผลข้อมูลการเงินหรือกระทบยอดอยู่ชั่วคราว กรุณากดลองใหม่อีกครั้งใน 2-3 วินาทีค่ะ"
-            if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return jsonify({
-                    "ok": False,
-                    "error": "db_busy",
-                    "message": msg
-                }), 503
-            return render_template_string(ERROR_TEMPLATE, error_message=msg), 503
-        
+            return error_response(503, "ระบบกำลังทำงานอื่นอยู่", "รอ 2-3 วินาทีแล้วลองใหม่", "db_busy", mood="busy", links=retry)
         logger.exception(f"Global DB error handler caught OperationalError: {e}")
-        msg = f"ระบบฐานข้อมูลขัดข้องชั่วคราว: {e}"
-        if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({
-                "ok": False,
-                "error": "db_error",
-                "message": msg
-            }), 500
-        return render_template_string(ERROR_TEMPLATE, error_message=msg), 500
+        return error_response(500, "ระบบสะดุด", "ฐานข้อมูลมีปัญหา ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ", "db_error", mood="busy", links=retry)
 
     @app.errorhandler(400)
     def bad_request_error(e):
-        from flask import render_template_string
-        msg = "คำขอไม่ถูกต้อง (Bad Request) กรุณาตรวจสอบข้อมูลที่ส่งเข้ามาค่ะ"
-        if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({
-                "ok": False,
-                "error": "bad_request",
-                "message": str(e) or msg
-            }), 400
-        return render_template_string(ERROR_TEMPLATE, error_message=msg), 400
+        return error_response(400, "เปิดหน้านี้ไม่ได้", "ลิงก์หรือข้อมูลที่ส่งมาไม่ถูกต้อง", "bad_request", str(e))
 
     @app.errorhandler(403)
     def forbidden_error(e):
-        from flask import render_template_string
-        msg = "คุณไม่มีสิทธิ์เข้าถึงส่วนนี้ (Forbidden)"
-        if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({
-                "ok": False,
-                "error": "forbidden",
-                "message": msg
-            }), 403
-        return render_template_string(ERROR_TEMPLATE, error_message=msg), 403
+        return error_response(403, "หน้านี้เข้าได้เฉพาะบางคน", "บัญชีของคุณไม่มีสิทธิ์ ถ้าจำเป็นต้องใช้ให้ขอจากผู้ดูแลองค์กร", "forbidden")
 
     @app.errorhandler(404)
     def not_found_error(e):
-        from flask import render_template_string
-        msg = "ไม่พบหน้าที่ต้องการ (404 Not Found)"
-        if request.path.startswith('/api/') or request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return jsonify({
-                "ok": False,
-                "error": "not_found",
-                "message": f"Endpoint not found: {request.path}"
-            }), 404
-        return render_template_string(ERROR_TEMPLATE, error_message=msg), 404
+        return error_response(404, "หาหน้านี้ไม่เจอ", "ลิงก์อาจผิด หรือหน้านี้ถูกย้ายไปแล้ว", "not_found", f"Endpoint not found: {request.path}", mood="lost")
 
     return app
 

@@ -78,8 +78,8 @@ Thumbs.db
 
 canvas-vampire-survivors/
 
-# Project 100 Overleaf thesis package and scripts
-!project100_overleaf/**
+# รูปเล่มโปรเจกต์จบ: แพ็กเกจ Overleaf และสคริปต์สร้างเล่ม (เก็บใน git)
+!docs/thesis/overleaf-package/**
 
 # ข้อมูลสำรองส่วนตัวสำหรับการย้ายเครื่อง (ป้องกันกุญแจและข้อมูลลูกค้ารั่วไหล)
 ข้อมูลทั้งหมดของฉัน/
@@ -105,5 +105,9 @@ webai/chroma_db_fallback.corrupted*
  
 webai/chroma_db_fallback*.json*
 webai/test การทำงาน/
-webai/เอกสาร โปรจบ/
+# รูปเล่มฉบับร่าง โปสเตอร์ และภาพหน้าจอ (ไม่เก็บใน git)
+docs/thesis/latex-updated/
+docs/thesis/latex-draft/
+docs/thesis/poster-aucc2027/
+docs/thesis/screenshots/
 *.stale

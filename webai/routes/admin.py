@@ -121,39 +121,34 @@ def admin_line_settings():
     org_id = get_current_org_id()
     is_sys_admin = (session.get("role") == "admin")
     
+    # ไฟล์นี้ใช้ร่วมกันทุกองค์กร: ผู้ดูแลองค์กรเปลี่ยนได้แค่บุคลิกบอทขององค์กรตัวเอง
+    # ค่าของบอทกลาง (token, secret, ข้อความทักทาย, ตอบอัตโนมัติ) เปลี่ยนได้เฉพาะผู้ดูแลระบบ
     if request.method == "POST":
         data = request.json or {}
         config = get_line_config()
-        
-        # Get selected_persona_id from payload
-        selected_persona_id = data.pop("selected_persona_id", "default")
-        
-        # If not system admin, ignore channel_access_token and channel_secret updates
-        if not is_sys_admin:
-            data.pop("channel_access_token", None)
-            data.pop("channel_secret", None)
-        
-        # Update general config
-        config.update(data)
-        
-        # Store persona mapped to organization ID
-        if "org_personas" not in config:
-            config["org_personas"] = {}
-        config["org_personas"][str(org_id)] = selected_persona_id
-        
+
+        if "selected_persona_id" in data:
+            pid = str(data.get("selected_persona_id") or "default")
+            if pid != "default" and not (pid.isdigit() and database.get_persona(int(pid), org_id)):
+                return jsonify({"ok": False, "error": "ไม่พบบุคลิกนี้ในองค์กรของคุณ"}), 400
+            config.setdefault("org_personas", {})[str(org_id)] = pid
+
+        if is_sys_admin:
+            for key in ("channel_access_token", "channel_secret", "greeting_message", "ai_auto_responder_enabled"):
+                if key in data:
+                    config[key] = data[key]
+
         save_line_config(config)
         return jsonify({"ok": True, "message": "บันทึกการตั้งค่า LINE เรียบร้อยแล้วค่ะ"})
-        
+
     config = get_line_config()
-    org_personas = config.get("org_personas", {})
-    config["selected_persona_id"] = org_personas.get(str(org_id), "default")
-    
-    # Hide tokens if not system admin
+    selected = config.get("org_personas", {}).get(str(org_id), "default")
     if not is_sys_admin:
-        config["channel_access_token"] = ""
-        config["channel_secret"] = ""
-        
-    return jsonify({"ok": True, "config": config, "is_system_admin": is_sys_admin})
+        # ไม่ส่งค่าของบอทกลางหรือขององค์กรอื่นออกไป
+        return jsonify({"ok": True, "config": {"selected_persona_id": selected}, "is_system_admin": False})
+    out = {k: v for k, v in config.items() if k != "org_personas"}
+    out["selected_persona_id"] = selected
+    return jsonify({"ok": True, "config": out, "is_system_admin": True})
 
 
 @admin_bp.route("/api/admin/system-alerts", methods=["GET"])
@@ -670,6 +665,9 @@ def get_attendance_org_summary():
     ) or []
 
     members = database.get_org_members(org_id) or []
+    names = {m["username"]: m.get("display_name") for m in members}
+    for r in records:
+        r["display_name"] = names.get(r["username"]) or r["username"]
     clocked_in_users = set(r["username"] for r in records if r.get("check_type") == "check_in")
     late_users = set(r["username"] for r in records if r.get("status") == "late")
     outside_users = set(r["username"] for r in records if r.get("status") == "outside_geofence")
@@ -1064,21 +1062,22 @@ def update_or_delete_line_group_api(group_id):
         data = request.get_json() or {}
         group_name = data.get("group_name", "").strip()
         default_folder_id = data.get("default_folder_id", "")
+        default_folder_name = data.get("default_folder_name", "")
         bot_enabled = int(data.get("bot_enabled", 1))
 
         if group_name:
             conn.execute(
                 """UPDATE line_group_mappings 
-                   SET group_name=?, default_folder_id=?, bot_enabled=? 
+                   SET group_name=?, default_folder_id=?, default_folder_name=?, bot_enabled=? 
                    WHERE group_id=? AND org_id=?""",
-                (group_name, default_folder_id, bot_enabled, group_id, org_id)
+                (group_name, default_folder_id, default_folder_name, bot_enabled, group_id, org_id)
             )
         else:
             conn.execute(
                 """UPDATE line_group_mappings 
-                   SET default_folder_id=?, bot_enabled=? 
+                   SET default_folder_id=?, default_folder_name=?, bot_enabled=? 
                    WHERE group_id=? AND org_id=?""",
-                (default_folder_id, bot_enabled, group_id, org_id)
+                (default_folder_id, default_folder_name, bot_enabled, group_id, org_id)
             )
         conn.commit()
         return jsonify({"ok": True})
@@ -1242,6 +1241,8 @@ def billing_status():
         "is_paid": status.get("plan", "free") != "free",
         "is_org_admin": is_org_admin,
         "downgrade_warnings": downgrade_warnings,
+        # หน้าชำระเงินบอกว่าเป็นโหมดทดสอบ ไม่ตัดเงินจริง
+        "test_mode": payment.is_configured() and payment.is_test_mode(),
         **status,
     })
 
@@ -1327,7 +1328,7 @@ def billing_checkout():
             plan=plan,
             customer_id=stripe_info.get("customer_id"),
             success_url=f"{base}/onboarding?plan={plan}&payment=success&org_id={org_id}&sid={{CHECKOUT_SESSION_ID}}",
-            cancel_url=f"{base}/pricing?cancelled=1",   # BS-3: หน้า public ไม่ต้อง login
+            cancel_url=f"{base}/?view=plan&buy={plan}",   # กดย้อนกลับที่ Stripe: กลับมาหน้าชำระเงินของแอป
         )
         return jsonify({"ok": True, "url": checkout_session.url})
     except Exception as e:
@@ -1370,7 +1371,7 @@ def billing_checkout_promptpay():
             plan=plan,
             customer_id=stripe_info.get("customer_id"),
             success_url=f"{base}/onboarding?plan={plan}&payment=success&method=promptpay&org_id={org_id}&sid={{CHECKOUT_SESSION_ID}}",
-            cancel_url=f"{base}/pricing",
+            cancel_url=f"{base}/?view=plan&buy={plan}",
         )
         return jsonify({"ok": True, "url": checkout_session.url})
     except Exception as e:
@@ -3412,12 +3413,9 @@ def api_leave_request():
 
         for target in notify_targets:
             is_direct_mgr = bool(direct_manager and target.lower() == direct_manager.lower())
-            notif_title = "คำขอลาหยุดใหม่จากทีมของคุณ" if is_direct_mgr else "คำขอลาหยุดใหม่"
-            notif_body = (
-                f"คุณพี่ {user_display} (สมาชิกในทีมที่คุณดูแล) ได้ส่งคำขอลาหยุด {l_type} ตั้งแต่วันที่ {s_date} ถึง {e_date}"
-                if is_direct_mgr else
-                f"คุณพี่ {user_display} ได้ส่งคำขอลาหยุด {l_type} ตั้งแต่วันที่ {s_date} ถึง {e_date}"
-            )
+            notif_title = "คำขอลาจากทีมของคุณ" if is_direct_mgr else "คำขอลาใหม่"
+            type_th = {"Sick": "ลาป่วย", "Personal": "ลากิจ", "Vacation": "ลาพักร้อน", "Military": "ลาเกณฑ์ทหาร", "Maternity": "ลาคลอด", "Other": "ลา"}.get(l_type, l_type)
+            notif_body = f"{user_display} ขอ{type_th} {shared.thai_day(s_date)}" + (f" ถึง {shared.thai_day(e_date)}" if e_date != s_date else "")
             notification_db.add_notification(
                 target,
                 "leave_request",
@@ -3815,15 +3813,15 @@ def api_leave_add_comment():
     leave = database.get_leave_request(leave_id)
     if leave:
         target = ""
-        msg = f"มีข้อความแสดงความคิดเห็นใหม่ในคำขอลา: {comment[:50]}..."
+        msg = comment if len(comment) <= 80 else comment[:80] + "..."
         if user.lower() == leave["username"].lower():
             # User commented -> Notify admins
             admins = database.get_all_admins()
             for admin in admins:
-                notification_db.add_notification(admin, "leave_comment", "มีข้อความใหม่เกี่ยวกับคำขอลา", msg, "/#admin")
+                notification_db.add_notification(admin, "leave_comment", "ข้อความใหม่ในคำขอลา", msg, "/#admin")
         else:
             # Admin commented -> Notify user
-            notification_db.add_notification(leave["username"], "leave_comment", "มีข้อความใหม่จากผู้ดูแลระบบเกี่ยวกับคำขอลา", msg, "/#leave")
+            notification_db.add_notification(leave["username"], "leave_comment", "ผู้ดูแลตอบเรื่องคำขอลาของคุณ", msg, "/#leave")
             
     return jsonify({"ok": True})
 
@@ -4713,344 +4711,53 @@ def edit_expense_form():
             org_id_int = None
         google_manager.set_context(username=username, org_id=org_id_int)
     
-    if not sheet or not row_str:
-        return "❌ ข้อมูลไม่ครบถ้วน (กรุณาระบุ sheet และ row)", 400
-        
-    try:
-        row = int(row_str)
-    except ValueError:
-        return "❌ เลขแถวไม่ถูกต้อง", 400
-        
-    if request.method == 'POST':
-        # Handle form submission
-        updated_data = {}
-        for key, val in request.form.items():
-            if key.startswith("field_"):
-                col_name = key.replace("field_", "")
-                
-                # Format Date back to DD/MM/YYYY
-                if "วันที่" in col_name and val:
-                    try:
-                        from datetime import datetime
-                        dt = datetime.strptime(val, "%Y-%m-%d")
-                        val = dt.strftime("%d/%m/%Y")
-                    except Exception:
-                        pass
-                
-                updated_data[col_name] = val
-                
-        # Update each field in the spreadsheet
-        for col_name, new_val in updated_data.items():
-            google_manager.update_expense(sheet, row, col_name, new_val)
-            
-        # Re-run reconciliation
-        google_manager.auto_reconcile_internal()
-        
-        # Breathtaking Success Page with Custom Canvas Confetti
-        return """
-        <!DOCTYPE html>
-        <html lang="th" class="h-full">
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>บันทึกสำเร็จ ✨</title>
-            <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
-            <script src="https://cdn.tailwindcss.com"></script>
-            <script src="https://unpkg.com/lucide@latest"></script>
-            <script>
-                tailwind.config = {
-                    theme: {
-                        extend: {
-                            colors: {
-                                brand: { 50: '#f0f5ff', 600: '#2563eb', 700: '#1d4ed8' },
-                                surface: { 900: '#0f172a', 950: '#020617' }
-                            }
-                        }
-                    }
-                }
-            </script>
-            <style>
-                body {
-                    font-family: 'Inter', 'Sarabun', sans-serif;
-                }
-            </style>
-        </head>
-        <body class="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-white min-h-screen flex flex-col justify-center items-center overflow-hidden p-6 relative transition-colors duration-300">
-            <script>
-                const theme = localStorage.getItem('theme') || 'auto';
-                const isDark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-                document.documentElement.classList.toggle('dark', isDark);
-            </script>
-            <canvas id="confettiCanvas" class="absolute inset-0 w-full h-full pointer-events-none z-50"></canvas>
+    if not sheet or not (row_str or "").isdigit():
+        return render_template("message.html", mood="lost", title="หารายการนี้ไม่เจอ", text="เปิดจากปุ่มแก้ไขใน LINE อีกครั้ง"), 400
+    row = int(row_str)
 
-            <div class="max-w-md w-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-white/10 p-10 rounded-[2.5rem] shadow-2xl text-center relative overflow-hidden transform scale-95 animate-[popIn_0.6s_cubic-bezier(0.16,1,0.3,1)_forwards] z-10">
-                <div class="absolute -top-24 -left-24 w-48 h-48 bg-brand-600/10 rounded-full blur-3xl pointer-events-none"></div>
-                
-                <div class="w-24 h-24 bg-gradient-to-tr from-brand-600 to-blue-400 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-xl shadow-brand-600/20 relative animate-[bounceIn_0.8s_both]">
-                    <i data-lucide="check" class="w-12 h-12 text-white relative z-10 stroke-[3]"></i>
-                </div>
-
-                <h1 class="text-3xl font-black tracking-tight text-white mb-4">บันทึกเรียบร้อย!</h1>
-                <p class="text-slate-400 text-sm leading-relaxed mb-10 font-medium">
-                    อัปเดตข้อมูลและประมวลผลการกระทบยอด<br/>บน Google Sheets เรียบร้อยแล้วค่ะ 💖
-                </p>
-
-                <div class="flex flex-col items-center justify-center mb-10 relative">
-                    <svg class="w-14 h-14 transform -rotate-90">
-                        <circle cx="28" cy="28" r="24" stroke="rgba(255,255,255,0.05)" stroke-width="4" fill="transparent" />
-                        <circle id="countdownBar" cx="28" cy="28" r="24" stroke="#2563eb" stroke-width="4" fill="transparent" 
-                                stroke-dasharray="150.8" stroke-dashoffset="0" class="transition-all duration-1000 ease-linear" />
-                    </svg>
-                    <span id="countdownText" class="absolute text-sm font-black text-brand-600">3</span>
-                </div>
-
-                <button class="w-full py-4 px-6 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/10 text-white font-bold transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2" onclick="window.close();">
-                    <i data-lucide="x-circle" class="w-5 h-5"></i>
-                    <span>ปิดหน้าต่างนี้</span>
-                </button>
-            </div>
-
-            <script>
-                lucide.createIcons();
-                const canvas = document.getElementById('confettiCanvas');
-                const ctx = canvas.getContext('2d');
-                function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
-                window.addEventListener('resize', resizeCanvas);
-                resizeCanvas();
-                let particles = [];
-                const colors = ['#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#ffffff'];
-                class Particle {
-                    constructor() {
-                        this.x = canvas.width / 2; this.y = canvas.height / 2;
-                        this.size = Math.random() * 8 + 4;
-                        this.speedX = Math.random() * 12 - 6; this.speedY = Math.random() * -15 - 5;
-                        this.color = colors[Math.floor(Math.random() * colors.length)];
-                        this.gravity = 0.4; this.rotation = Math.random() * 360; this.rotationSpeed = Math.random() * 10 - 5;
-                    }
-                    update() { this.speedY += this.gravity; this.x += this.speedX; this.y += this.speedY; this.rotation += this.rotationSpeed; }
-                    draw() {
-                        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.rotation * Math.PI / 180);
-                        ctx.fillStyle = this.color; ctx.fillRect(-this.size/2, -this.size/2, this.size, this.size); ctx.restore();
-                    }
-                }
-                for (let i = 0; i < 100; i++) particles.push(new Particle());
-                function animate() {
-                    ctx.clearRect(0, 0, canvas.width, canvas.height);
-                    particles.forEach((p, idx) => { p.update(); p.draw(); if (p.y > canvas.height) particles.splice(idx, 1); });
-                    if (particles.length > 0) requestAnimationFrame(animate);
-                }
-                animate();
-                let timeLeft = 3; const totalBar = 150.8;
-                const countdownBar = document.getElementById('countdownBar');
-                const countdownText = document.getElementById('countdownText');
-                const timer = setInterval(() => {
-                    timeLeft--;
-                    if (timeLeft >= 0) {
-                        countdownText.innerText = timeLeft;
-                        const offset = totalBar - (timeLeft / 3) * totalBar;
-                        countdownBar.style.strokeDashoffset = offset;
-                    }
-                    if (timeLeft <= 0) { clearInterval(timer); window.close(); }
-                }, 1000);
-            </script>
-            <style>
-                @keyframes popIn { from { opacity: 0; transform: translateY(30px) scale(0.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
-                @keyframes bounceIn { 0% { transform: scale(0.3); opacity: 0; } 50% { transform: scale(1.05); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
-            </style>
-        </body>
-        </html>
-        """
-        
-    try:
-        # Fetch current values and headers
-        headers_res = google_manager.sheets_service.spreadsheets().values().get(
-            spreadsheetId=google_manager.spreadsheet_id, range=f"'{sheet}'!A1:Z1"
-        ).execute()
-        headers = headers_res.get('values', [[]])[0]
-        
-        row_res = google_manager.sheets_service.spreadsheets().values().get(
-            spreadsheetId=google_manager.spreadsheet_id, range=f"'{sheet}'!A{row}:Z{row}"
-        ).execute()
-        row_data = row_res.get('values', [[]])[0]
-        
-        # Prepare inputs list
-        inputs_html = ""
-        for i, header in enumerate(headers):
-            if not header.strip():
-                continue
-                
-            val = row_data[i] if i < len(row_data) else ""
-            is_readonly = ""
-            input_type = "text"
-            label_suffix = ""
-            icon_name = "edit-3"
-            
-            h_lower = header.lower()
-            if "วันที่" in h_lower:
-                input_type = "date"
-                icon_name = "calendar"
+    if request.method == 'POST':   # {ชื่อคอลัมน์: ค่าใหม่} เฉพาะช่องที่แก้
+        for col_name, val in (request.get_json(silent=True) or {}).items():
+            if "วันที่" in col_name and val:
                 try:
-                    parts = val.strip().split('/')
-                    if len(parts) == 3:
-                        day = int(parts[0])
-                        month = int(parts[1])
-                        year = int(parts[2])
-                        if year < 100: year += 2000
-                        val = f"{year:04d}-{month:02d}-{day:02d}"
-                except Exception:
+                    val = datetime.strptime(val, "%Y-%m-%d").strftime("%d/%m/%Y")
+                except ValueError:
                     pass
-            elif "จำนวน" in h_lower or "สุทธิ" in h_lower or "เงิน" in h_lower or "ยอด" in h_lower or "ภาษี" in h_lower or "ราคา" in h_lower:
-                input_type = "number"
-                icon_name = "banknote"
-                val = str(val).replace(",", "").replace("฿", "").strip()
-            elif "ผู้" in h_lower or "ร้าน" in h_lower or "คู่ค้า" in h_lower:
-                icon_name = "store"
-            elif "ลิงก์" in h_lower or "ไฟล์" in h_lower or "url" in h_lower or "id" in h_lower:
-                icon_name = "lock"
-                is_readonly = "readonly"
-                label_suffix = " 🔒"
-                
-            if "บันทึก" in h_lower or "รายละเอียด" in h_lower or "หมายเหตุ" in h_lower:
-                inputs_html += f'''
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black uppercase tracking-widest text-slate-500 px-1 flex items-center gap-2">
-                        <i data-lucide="{icon_name}" class="w-3.5 h-3.5"></i> {header}{label_suffix}
-                    </label>
-                    <textarea name="field_{header}" rows="3" 
-                        class="w-full bg-white dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-2xl p-4 text-sm focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10 outline-none transition-all resize-none" 
-                        placeholder="กรอกข้อมูล {header}...">{val}</textarea>
-                </div>
-                '''
-            else:
-                extra_attrs = ""
-                helper_html = ""
-                if input_type == "number":
-                    extra_attrs = 'oninput="formatLiveCurrency(this)"'
-                    helper_html = f'<div id="helper_field_{header}" class="text-[11px] text-brand-600 mt-1 font-bold h-4 opacity-0 transition-opacity"></div>'
-                
-                inputs_html += f'''
-                <div class="space-y-2">
-                    <label class="text-[10px] font-black uppercase tracking-widest text-slate-500 px-1 flex items-center gap-2">
-                        <i data-lucide="{icon_name}" class="w-3.5 h-3.5"></i> {header}{label_suffix}
-                    </label>
-                    <input type="{input_type}" name="field_{header}" value="{val}" {is_readonly} step="any" {extra_attrs}
-                        class="w-full bg-white dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-2xl px-4 py-3 text-sm focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10 outline-none transition-all" 
-                        placeholder="กรอกข้อมูล {header}...">
-                    {helper_html}
-                </div>
-                '''
-            
+            saved = google_manager.update_expense(sheet, row, col_name, val)
+            if isinstance(saved, tuple) and not saved[0]:
+                return jsonify({"ok": False, "error": f"บันทึกช่อง {col_name} ไม่สำเร็จ ลองใหม่อีกครั้ง"}), 502
+        google_manager.auto_reconcile_internal()
+        return jsonify({"ok": True})
+
+    try:
+        def read_row(n):
+            values = google_manager.sheets_service.spreadsheets().values().get(
+                spreadsheetId=google_manager.spreadsheet_id, range=f"'{sheet}'!A{n}:Z{n}").execute().get('values', [[]])
+            return values[0] if values else []
+        headers, values = read_row(1), read_row(row)
     except Exception as e:
-        return f"❌ เกิดข้อผิดพลาดในการโหลดข้อมูล: {e}", 500
-        
-    return f"""
-    <!DOCTYPE html>
-    <html lang="th" class="h-full">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>📝 แก้ไขข้อมูลเอกสาร</title>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-        <script src="https://cdn.tailwindcss.com"></script>
-        <script src="https://unpkg.com/lucide@latest"></script>
-        <script>
-            tailwind.config = {{
-                darkMode: 'class',
-                theme: {{
-                    extend: {{
-                        colors: {{
-                            brand: {{ 600: '#2563eb', 700: '#1d4ed8' }},
-                            surface: {{ 50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0', 800: '#1e293b', 900: '#0f172a', 950: '#020617' }}
-                        }}
-                    }}
-                }}
-            }}
-        </script>
-        <style>
-            body {{ font-family: 'Inter', 'Sarabun', sans-serif; }}
-            input[type="date"]::-webkit-calendar-picker-indicator {{ filter: invert(0.5); }}
-            .dark input[type="date"]::-webkit-calendar-picker-indicator {{ filter: invert(1); }}
-        </style>
-    </head>
-    <body class="bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 min-h-screen py-10 px-4 transition-colors duration-300">
-        <div class="max-w-xl mx-auto bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-2xl rounded-[2.5rem] p-8 md:p-10 relative overflow-hidden">
-            <!-- Theme Toggle -->
-            <button id="themeToggle" class="absolute top-8 right-8 p-3 bg-surface-50 dark:bg-surface-800 rounded-2xl hover:scale-110 transition-all text-surface-600 dark:text-surface-400 border border-surface-100 dark:border-surface-700 z-10">
-                <i data-lucide="moon" id="themeIcon" class="w-5 h-5"></i>
-            </button>
+        logger.error(f"edit_expense_form: {e}")
+        return render_template("message.html", mood="busy", title="เปิดรายการไม่ได้", text="อ่าน Google Sheets ไม่สำเร็จ ตรวจสอบการเชื่อม Google แล้วลองใหม่",
+                               links=[("ลองใหม่", ""), ("กลับหน้าหลัก", "/")]), 500
 
-            <header class="text-center mb-10">
-                <div class="w-16 h-16 bg-brand-600 text-white rounded-2xl shadow-lg flex items-center justify-center mx-auto mb-6 transform -rotate-3">
-                    <i data-lucide="file-edit" class="w-8 h-8"></i>
-                </div>
-                <h1 class="text-3xl font-black tracking-tight mb-2">แก้ไขข้อมูลเอกสาร</h1>
-                <p class="text-sm text-slate-500 font-medium uppercase tracking-wider">
-                    ชีต: <span class="text-brand-600 font-bold">{sheet}</span> • แถวที่: <span class="text-brand-600 font-bold">{row}</span>
-                </p>
-            </header>
-
-            <form method="POST" id="editForm" class="space-y-6" onsubmit="return handleFormSubmit(this)">
-                {inputs_html}
-                
-                <button type="submit" id="btnSubmit" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-4 px-6 rounded-2xl shadow-lg shadow-brand-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 mt-4">
-                    <i data-lucide="save" class="w-5 h-5"></i>
-                    <span>บันทึกและประมวลผล</span>
-                </button>
-            </form>
-        </div>
-
-        <script>
-            lucide.createIcons();
-
-            // Theme Toggle Logic
-            const themeToggle = document.getElementById('themeToggle');
-            const themeIcon = document.getElementById('themeIcon');
-            
-            function updateTheme() {{
-                const theme = localStorage.getItem('theme') || 'auto';
-                const isDark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-                document.documentElement.classList.toggle('dark', isDark);
-                if (themeIcon) themeIcon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
-                if (typeof lucide !== 'undefined') lucide.createIcons();
-            }}
-
-            if (themeToggle) {{
-                themeToggle.onclick = () => {{
-                    const current = localStorage.getItem('theme') || 'auto';
-                    let next = 'dark';
-                    if (current === 'dark') next = 'light';
-                    else if (current === 'light') next = 'auto';
-                    localStorage.setItem('theme', next);
-                    updateTheme();
-                }};
-            }}
-            updateTheme();
-
-            function formatLiveCurrency(input) {{
-                const helper = document.getElementById("helper_" + input.id) || document.getElementById("helper_field_" + input.name.replace('field_', ''));
-                if (!helper) return;
-                const val = parseFloat(input.value);
-                if (isNaN(val)) {{ helper.classList.add('opacity-0'); return; }}
-                helper.innerText = "฿ " + val.toLocaleString('th-TH', {{ minimumFractionDigits: 2 }});
-                helper.classList.remove('opacity-0');
-            }}
-            function handleFormSubmit(form) {{
-                const btn = document.getElementById('btnSubmit');
-                btn.disabled = true;
-                btn.classList.add('opacity-70', 'cursor-not-allowed');
-                btn.innerHTML = `<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i> <span>กำลังบันทึก...</span>`;
-                lucide.createIcons();
-                return true;
-            }}
-            // Auto resize textareas
-            document.querySelectorAll('textarea').forEach(t => {{
-                t.addEventListener('input', () => {{ t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }});
-                t.style.height = t.scrollHeight + 'px';
-            }});
-        </script>
-    </body>
-    </html>
-    """
+    fields = []
+    for i, name in enumerate(headers):
+        if not name.strip():
+            continue
+        has = lambda *words: any(w in name.lower() for w in words)
+        value, kind = (values[i] if i < len(values) else ""), "text"
+        if has("บันทึก", "รายละเอียด", "หมายเหตุ"):
+            kind = "long"
+        elif has("วันที่"):
+            parts = value.strip().split("/")
+            if len(parts) == 3 and all(x.isdigit() for x in parts):
+                d, m, y = map(int, parts)
+                value, kind = f"{y + 2000 if y < 100 else y:04d}-{m:02d}-{d:02d}", "date"
+        elif has("จำนวน", "สุทธิ", "เงิน", "ยอด", "ภาษี", "ราคา"):
+            number = value.replace(",", "").replace("฿", "").strip()
+            if re.fullmatch(r"-?\d*\.?\d*", number):
+                value, kind = number, "number"
+        fields.append({"name": name, "value": value, "type": kind, "locked": has("ลิงก์", "ไฟล์", "url", "id")})
+    return render_template("sheet_row.html", sheet=sheet, row=row, fields=fields)
 
 
 def check_expiring_plans():

@@ -28,16 +28,34 @@ GEMINI_API_KEY=your_api_key_here
 ```
 
 ## 🚀 วิธีใช้งาน
-รันไฟล์ `start.bat` (สำหรับ Windows) หรือรันคำสั่ง:
+ดับเบิลคลิก `Run_OrgChat.bat` (Windows) ไฟล์นี้จะติดตั้งทุกอย่างให้แล้วเปิดเซิร์ฟเวอร์ หรือรันเอง:
 ```bash
-python app.py
+cd webai
+python app_server.py
 ```
-จากนั้นเปิดเบราว์เซอร์ไปที่ `http://localhost:5000`
+จากนั้นเปิดเบราว์เซอร์ไปที่ `http://localhost:5005`
 
 ## 📂 โครงสร้างโปรเจกต์
-- `app.py`: Flask Backend API
-- `rag_engine.py`: ระบบประมวลผลเอกสารและ Vector Store (ChromaDB)
-- `static/`: ไฟล์ CSS และ JavaScript สำหรับ Frontend
-- `templates/`: ไฟล์ HTML
-- `uploads/`: โฟลเดอร์เก็บไฟล์ที่อัปโหลด
-- `chroma_db/`: ฐานข้อมูล Vector
+```
+orgchat-ai/
+├── webai/                 ตัวแอป (Flask)
+│   ├── app_server.py      จุดเริ่มเซิร์ฟเวอร์
+│   ├── routes/            API แยกตามหมวด
+│   ├── db/                ฐานข้อมูล
+│   ├── templates/         หน้า HTML
+│   ├── static/            CSS, JavaScript, ฟอนต์, รูป
+│   ├── tests/             ชุดทดสอบ
+│   ├── tools/             สคริปต์ดูแลระบบ
+│   └── deploy/            ตั้งค่าเซิร์ฟเวอร์จริง (VPS, Raspberry Pi, Docker)
+├── docs/
+│   ├── guides/            คู่มือติดตั้ง ตั้งค่า .env, Google OAuth, ส่งมอบระบบ
+│   ├── plans/             แผนงานแก้บั๊กและฟีเจอร์
+│   ├── reports/           รายงานผลตรวจคุณภาพ
+│   ├── design/            แนวทางออกแบบเดิม
+│   └── thesis/            รูปเล่มโปรเจกต์จบ (LaTeX), โปสเตอร์, ภาพหน้าจอ
+├── samples/
+│   ├── company-docs/      เอกสารบริษัทตัวอย่าง สำหรับทดสอบคลังความรู้
+│   └── finance-docs/      สลิป ใบเสร็จ statement สำหรับทดสอบระบบรายจ่าย
+├── Run_OrgChat.bat        ติดตั้งและเปิดแอปในคลิกเดียว
+└── Dockerfile, Procfile, railway.toml   สำหรับ deploy
+```

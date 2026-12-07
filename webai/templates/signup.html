@@ -1,386 +1,79 @@
-<!DOCTYPE html>
-<html lang="th">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="csrf-token" content="{{ csrf_token }}" />
-    <title>สมัครใช้งาน — OrgChat AI</title>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Sarabun:wght@300;400;500;600&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-    <style>
-        body { font-family: 'Sarabun', 'Outfit', sans-serif; }
-        .input-field {
-            width: 100%;
-            padding: 0.625rem 0.875rem;
-            border: 1.5px solid #e2e8f0;
-            border-radius: 0.75rem;
-            font-size: 0.9rem;
-            outline: none;
-            transition: border-color 0.15s;
-            background: #fff;
-        }
-        .input-field:focus { border-color: #059669; box-shadow: 0 0 0 3px rgba(5,150,105,0.08); }
-        .btn-submit {
-            width: 100%;
-            padding: 0.75rem;
-            background: #059669;
-            color: #fff;
-            font-weight: 700;
-            font-size: 0.95rem;
-            border-radius: 0.75rem;
-            border: none;
-            cursor: pointer;
-            transition: background 0.15s;
-        }
-        .btn-submit:hover { background: #047857; }
-        .btn-submit:disabled { background: #a7f3d0; cursor: not-allowed; }
-        .plan-badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 700; }
-    </style>
-</head>
-<body class="bg-slate-50 min-h-screen flex flex-col">
+{% extends 'public_base.html' %}
+{% from '_parts.html' import password, error %}
+{% set q = request.args %}
+{% set invited = q.get('invite') and q.get('email') and q.get('org_id') %}
+{# ราคาต้องตรงกับ PLANS ใน billing.py #}
+{% set plan = {'pro': 'Pro ฿299 ต่อเดือน', 'business': 'Ultra ฿599 ต่อเดือน'}.get(q.get('plan')) if not invited %}
+{% block title %}สมัครใช้งาน{% endblock %}
 
-    <nav class="bg-white border-b border-slate-200 px-6 py-4">
-        <div class="max-w-6xl mx-auto flex items-center justify-between">
-            <a href="/" class="flex items-center gap-2.5">
-                <div class="w-8 h-8 bg-emerald-600 rounded-xl flex items-center justify-center">
-                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                </div>
-                <span class="text-base font-bold text-slate-900">OrgChat AI</span>
-            </a>
-            <a href="/pricing" class="text-sm text-slate-500 hover:text-slate-700 transition">ดูแผนราคา</a>
-        </div>
-    </nav>
+{% block page %}
+<div class="px-card">
+  <h1 id="title">{{ 'เข้าร่วมองค์กร' if invited else 'สมัครใช้งาน' }}</h1>
+  {% if invited %}
+  <p class="px-muted">คำเชิญส่งถึง {{ q.get('email') }}</p>
+  {% elif plan %}
+  <p class="px-muted">แพ็กเกจ {{ plan }} <a href="/pricing">เปลี่ยน</a></p>
+  {% endif %}
+  {% if q.get('line_token') %}
+  <p class="px-muted">บัญชีนี้จะเชื่อมกับ LINE ของคุณให้ทันที</p>
+  {% endif %}
 
-    <main class="flex-1 flex items-center justify-center px-4 py-12">
-        <div class="w-full max-w-md">
+  <form id="signupForm" novalidate>
+    {% if not invited %}
+    <div class="px-field">
+      <label for="org_name">ชื่อร้านหรือบริษัท</label>
+      <input id="org_name" class="px-input" autocomplete="organization">
+    </div>
+    {% endif %}
+    <div class="px-field">
+      <label for="display_name">ชื่อของคุณ</label>
+      <input id="display_name" class="px-input" autocomplete="name">
+    </div>
+    <div class="px-field">
+      <label for="username">ชื่อผู้ใช้</label>
+      <input id="username" class="px-input" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30" aria-describedby="usernameHint">
+      <p id="usernameHint" class="px-hint">ใช้เข้าสู่ระบบ เป็นภาษาอังกฤษ ตัวเลข หรือ _</p>
+    </div>
+    {{ password('password', 'รหัสผ่าน (8 ตัวขึ้นไป)') }}
+    {{ password('confirm_password', 'ยืนยันรหัสผ่าน') }}
+    {{ error() }}
+    <button class="px-btn px-main">{{ 'เข้าร่วม' if invited else 'สมัครและชำระเงิน' if plan else 'สมัคร' }}</button>
+    <p class="px-hint">การสมัครถือว่ายอมรับ<a href="/terms">ข้อกำหนดการใช้งาน</a>และ<a href="/privacy">นโยบายความเป็นส่วนตัว</a></p>
+  </form>
+</div>
+<p class="px-after">มีบัญชีแล้ว? <a href="/login">เข้าสู่ระบบ</a></p>
+{% endblock %}
 
-            <!-- Invite banner (shown when coming from invite link) -->
-            <div id="invite-banner" class="hidden mb-6 bg-indigo-50 border border-indigo-200 rounded-2xl p-5 text-center">
-                <div class="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                </div>
-                <p class="text-sm text-indigo-500 font-medium mb-1">คุณได้รับเชิญเข้าร่วม</p>
-                <p class="text-xl font-bold text-indigo-900" id="invite-org-name">กำลังโหลด...</p>
-                <p class="text-xs text-indigo-500 mt-1">สร้างบัญชีด้านล่างเพื่อเข้าร่วมได้ทันที</p>
-            </div>
+{% block script %}
+<script>
+  const q = new URLSearchParams(location.search), invited = {{ (invited and true or false) | tojson }};
 
-            <!-- LINE Linking Badge -->
-            <div id="line-link-badge" class="hidden mb-6 bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3">
-                <div class="w-8 h-8 rounded-full bg-[#06C755] flex items-center justify-center flex-shrink-0 text-white font-bold text-xs">LINE</div>
-                <div>
-                    <p class="text-xs font-bold text-emerald-900">เชื่อมต่อกับบัญชี LINE โดยอัตโนมัติ</p>
-                    <p class="text-[11px] text-emerald-700">หลังจากสร้างบัญชีเสร็จ ระบบจะผูกบัญชีเข้ากับ LINE Bot ทันทีค่ะ</p>
-                </div>
-            </div>
+  if (invited) fetch(`/api/org/public-info?org_id=${encodeURIComponent(q.get('org_id'))}`).then(r => r.json())
+    .then(d => { if (d.ok && d.name) $('title').textContent = `เข้าร่วม ${d.name}`; }).catch(() => {});
 
-            <!-- Plan badge (normal signup) -->
-            <div id="plan-info" class="text-center mb-6 hidden">
-                <p class="text-sm text-slate-500 mb-1">คุณกำลังสมัคร</p>
-                <span id="plan-badge" class="plan-badge"></span>
-            </div>
+  $('username').addEventListener('input', e => { e.target.value = e.target.value.toLowerCase(); });
 
-            <div class="bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
-                <h1 id="form-title" class="text-2xl font-bold text-slate-900 mb-1">สร้างบัญชีใหม่</h1>
-                <p id="form-subtitle" class="text-sm text-slate-500 mb-7">เริ่มใช้งาน OrgChat AI สำหรับธุรกิจของคุณ</p>
+  onSubmit('signupForm', invited ? 'กำลังเข้าร่วม...' : 'กำลังสมัคร...', async () => {
+    if (!invited && !val('org_name')) fail('ใส่ชื่อร้านหรือบริษัท', 'org_name');
+    if (!/^[a-z0-9_]{3,30}$/.test(val('username'))) fail('ชื่อผู้ใช้ต้องมี 3 ตัวขึ้นไป ใช้ได้เฉพาะ a-z ตัวเลข และ _', 'username');
+    if ($('password').value.length < 8) fail('รหัสผ่านต้องมี 8 ตัวขึ้นไป', 'password');
+    if ($('password').value !== $('confirm_password').value) fail('รหัสผ่านสองช่องไม่ตรงกัน', 'confirm_password');
 
-                <form id="signup-form" onsubmit="handleSignup(event)" novalidate>
-                    <div class="space-y-4">
-                        <!-- org_name hidden in invite mode -->
-                        <div id="org-name-field">
-                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">ชื่อร้าน / บริษัท</label>
-                            <input type="text" id="org_name" class="input-field" placeholder="เช่น ร้านสวยงามออนไลน์" required>
-                        </div>
-                        <!-- invited email (read-only, shown only in invite mode) -->
-                        <div id="invite-email-field" class="hidden">
-                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">อีเมลที่ได้รับเชิญ</label>
-                            <input type="email" id="invite_email_display" class="input-field bg-slate-50 text-slate-500 cursor-not-allowed" readonly>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">ชื่อผู้ใช้ (username)</label>
-                            <input type="text" id="username" class="input-field" placeholder="เช่น somchai" autocomplete="username" required
-                               oninput="validateUsername(this)">
-                            <p id="username-hint" class="text-xs text-slate-400 mt-1">ตัวเล็ก a-z, ตัวเลข, _ เท่านั้น (3-30 ตัว)</p>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">ชื่อแสดง</label>
-                            <input type="text" id="display_name" class="input-field" placeholder="เช่น สมชาย ใจดี">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">รหัสผ่าน</label>
-                            <div class="relative flex items-center">
-                                <input type="password" id="password" class="input-field pr-10" placeholder="อย่างน้อย 8 ตัวอักษร" autocomplete="new-password" required>
-                                <button type="button" onclick="togglePasswordVisibility('password', this)"
-                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1"
-                                    title="แสดงรหัสผ่าน" aria-label="แสดงรหัสผ่าน">
-                                    <i data-lucide="eye" class="w-4 h-4"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">ยืนยันรหัสผ่าน</label>
-                            <div class="relative flex items-center">
-                                <input type="password" id="confirm_password" class="input-field pr-10" placeholder="พิมพ์รหัสผ่านอีกครั้ง" autocomplete="new-password" required>
-                                <button type="button" onclick="togglePasswordVisibility('confirm_password', this)"
-                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none p-1"
-                                    title="แสดงรหัสผ่าน" aria-label="แสดงรหัสผ่าน">
-                                    <i data-lucide="eye" class="w-4 h-4"></i>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="error-msg" class="hidden mt-4 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-600"></div>
-
-                    <button type="submit" id="submit-btn" class="btn-submit mt-6">
-                        <span id="btn-text">สร้างบัญชีและเริ่มใช้งาน</span>
-                    </button>
-                </form>
-
-                <p class="text-center text-sm text-slate-400 mt-5">
-                    มีบัญชีแล้ว? <a href="/" class="text-emerald-600 font-semibold hover:underline">เข้าสู่ระบบ</a>
-                </p>
-            </div>
-
-            <!-- What happens next (normal signup) -->
-            <div id="next-steps" class="mt-6 bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800 hidden">
-                <p class="font-semibold mb-2">หลังสร้างบัญชี:</p>
-                <ol class="space-y-1 list-decimal list-inside text-emerald-700">
-                    <li>ระบบจะพาคุณไปหน้าชำระเงิน Stripe</li>
-                    <li>จ่ายด้วยบัตรหรือ PromptPay</li>
-                    <li>Plan จะเปิดใช้งานทันทีหลังชำระ</li>
-                </ol>
-            </div>
-        </div>
-    </main>
-
-    <footer class="py-6 text-center text-xs text-slate-400">
-        การสมัครถือว่ายอมรับ
-        <a href="/terms" class="hover:text-slate-600 underline">ข้อกำหนดการใช้งาน</a>
-        และ
-        <a href="/privacy" class="hover:text-slate-600 underline">นโยบายความเป็นส่วนตัว</a>
-    </footer>
-
-    <script>
-        const params = new URLSearchParams(location.search);
-        const plan = params.get('plan') || '';
-        const inviteToken = params.get('invite') || '';
-        const inviteEmail = params.get('email') || '';
-        const inviteOrgId = params.get('org_id') || '';
-        const lineToken = params.get('line_token') || '';
-        const isInviteMode = !!(inviteToken && inviteEmail && inviteOrgId);
-        let _submitting = false;
-
-        if (lineToken) {
-            const lb = document.getElementById('line-link-badge');
-            if (lb) lb.classList.remove('hidden');
-        }
-
-        function validateUsername(input) {
-            const hint = document.getElementById('username-hint');
-            const val = input.value;
-            if (!val) { hint.className = 'text-xs text-slate-400 mt-1'; hint.textContent = 'ตัวเล็ก a-z, ตัวเลข, _ เท่านั้น (3-30 ตัว)'; return; }
-            if (/^[a-z0-9_]{3,30}$/.test(val)) {
-                hint.className = 'text-xs text-emerald-600 mt-1';
-                hint.textContent = '✓ username ถูกต้อง';
-                input.style.borderColor = '#059669';
-            } else {
-                hint.className = 'text-xs text-red-500 mt-1';
-                hint.textContent = val.length < 3 ? 'ต้องมีอย่างน้อย 3 ตัวอักษร' : val.length > 30 ? 'ยาวเกิน 30 ตัว' : 'ใช้ได้เฉพาะ a-z, 0-9, _';
-                input.style.borderColor = '#ef4444';
-            }
-        }
-
-        // ── Invite mode setup ────────────────────────────────────
-        if (isInviteMode) {
-            // Switch UI to join-org mode
-            document.getElementById('invite-banner').classList.remove('hidden');
-            document.getElementById('org-name-field').classList.add('hidden');
-            document.getElementById('org_name').removeAttribute('required');
-            document.getElementById('invite-email-field').classList.remove('hidden');
-            document.getElementById('invite_email_display').value = inviteEmail;
-            document.getElementById('form-title').textContent = 'ตั้งค่าบัญชีของคุณ';
-            document.getElementById('form-subtitle').textContent = 'กรอกข้อมูลด้านล่างเพื่อเข้าร่วมองค์กร';
-            document.getElementById('btn-text').textContent = 'เข้าร่วมองค์กร';
-            document.getElementById('submit-btn').style.background = '#4f46e5';
-
-            // Fetch org name for the banner
-            fetch(`/api/org/public-info?org_id=${encodeURIComponent(inviteOrgId)}`)
-                .then(r => r.json()).then(d => {
-                    if (d.ok && d.name) {
-                        document.getElementById('invite-org-name').textContent = d.name;
-                        document.getElementById('form-subtitle').textContent = `กรอกข้อมูลเพื่อเข้าร่วม "${d.name}"`;
-                    } else {
-                        document.getElementById('invite-org-name').textContent = 'องค์กรที่ได้รับเชิญ';
-                    }
-                }).catch(() => {
-                    document.getElementById('invite-org-name').textContent = 'องค์กรที่ได้รับเชิญ';
-                });
-        }
-
-        // ── Normal plan badge (non-invite) ───────────────────────
-        if (!isInviteMode && (plan === 'pro' || plan === 'business')) {
-            const info = document.getElementById('plan-info');
-            const badge = document.getElementById('plan-badge');
-            const nextSteps = document.getElementById('next-steps');
-            const btnText = document.getElementById('btn-text');
-
-            info.classList.remove('hidden');
-            nextSteps.classList.remove('hidden');
-
-            if (plan === 'pro') {
-                badge.textContent = 'Pro — ฿299/เดือน';
-                badge.className = 'plan-badge bg-emerald-100 text-emerald-700';
-                btnText.textContent = 'สร้างบัญชีและชำระเงิน';
-            } else {
-                badge.textContent = 'Ultra — ฿599/เดือน';
-                badge.className = 'plan-badge bg-slate-800 text-white';
-                btnText.textContent = 'สร้างบัญชีและชำระเงิน';
-            }
-        }
-
-        async function handleSignup(e) {
-            e.preventDefault();
-            if (_submitting) return;
-            const btn = document.getElementById('submit-btn');
-            const errEl = document.getElementById('error-msg');
-            errEl.classList.add('hidden');
-
-            const username = document.getElementById('username').value.trim().toLowerCase();
-            const display_name = document.getElementById('display_name').value.trim();
-            const password = document.getElementById('password').value;
-            const confirm_password = document.getElementById('confirm_password').value;
-
-            if (!username || !password) {
-                showError('กรุณากรอกข้อมูลให้ครบ');
-                return;
-            }
-            if (password.length < 8) {
-                showError('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
-                return;
-            }
-            if (password !== confirm_password) {
-                showError('รหัสผ่านไม่ตรงกัน');
-                return;
-            }
-
-            if (!isInviteMode) {
-                const org_name = document.getElementById('org_name').value.trim();
-                if (!org_name) { showError('กรุณากรอกชื่อร้าน / บริษัท'); return; }
-            }
-
-            _submitting = true;
-            btn.disabled = true;
-
-            if (isInviteMode) {
-                // ── Invite mode: join existing org ───────────────
-                document.getElementById('btn-text').textContent = 'กำลังเข้าร่วมองค์กร...';
-                try {
-                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-                    const res = await fetch('/api/org/join-via-invite', {
-                        method: 'POST',
-                        headers: { 
-                            'Content-Type': 'application/json',
-                            'X-CSRF-Token': csrf
-                        },
-                        body: JSON.stringify({
-                            token: inviteToken,
-                            email: inviteEmail,
-                            org_id: inviteOrgId,
-                            username, display_name, password, confirm_password,
-                            line_token: lineToken,
-                        }),
-                    });
-                    const data = await res.json();
-                    if (!data.ok) {
-                        showError(data.message || data.error || 'เกิดข้อผิดพลาด');
-                        btn.disabled = false;
-                        _submitting = false;
-                        document.getElementById('btn-text').textContent = 'เข้าร่วมองค์กร';
-                        return;
-                    }
-                    window.location.href = '/';
-                } catch (err) {
-                    showError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้');
-                    btn.disabled = false;
-                    _submitting = false;
-                    document.getElementById('btn-text').textContent = 'เข้าร่วมองค์กร';
-                }
-            } else {
-                // ── Normal mode: create new org ───────────────────
-                const org_name = document.getElementById('org_name').value.trim();
-                document.getElementById('btn-text').textContent = 'กำลังสร้างบัญชี...';
-                try {
-                    const res = await fetch('/api/org/signup', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ org_name, username, display_name, password, confirm_password, line_token: lineToken }),
-                    });
-                    const data = await res.json();
-                    if (!data.ok) {
-                        showError(data.message || data.error || 'เกิดข้อผิดพลาด');
-                        btn.disabled = false;
-                        _submitting = false;
-                        document.getElementById('btn-text').textContent = plan ? 'สร้างบัญชีและชำระเงิน' : 'สร้างบัญชีและเริ่มใช้งาน';
-                        return;
-                    }
-
-                    if (plan === 'pro' || plan === 'business') {
-                        document.getElementById('btn-text').textContent = 'กำลังไปหน้าชำระเงิน...';
-                        try {
-                            const ckRes = await fetch('/api/billing/checkout', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ plan }),
-                            });
-                            const ckData = await ckRes.json();
-                            if (ckData.ok && ckData.url) {
-                                window.location.href = ckData.url;
-                            } else if (ckRes.status === 503) {
-                                window.location.href = '/onboarding';
-                            } else {
-                                window.location.href = '/billing';
-                            }
-                        } catch (_ckErr) {
-                            window.location.href = '/onboarding';
-                        }
-                    } else {
-                        const redirectUrl = new URLSearchParams(window.location.search).get('redirect');
-                        window.location.href = redirectUrl || '/onboarding';
-                    }
-                } catch (err) {
-                    showError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้');
-                    btn.disabled = false;
-                    _submitting = false;
-                    document.getElementById('btn-text').textContent = plan ? 'สร้างบัญชีและชำระเงิน' : 'สร้างบัญชีและเริ่มใช้งาน';
-                }
-            }
-        }
-
-        function showError(msg) {
-            const el = document.getElementById('error-msg');
-            el.textContent = msg;
-            el.classList.remove('hidden');
-        }
-
-        function togglePasswordVisibility(inputId, btn) {
-            const input = typeof inputId === 'string' ? document.getElementById(inputId) : inputId;
-            if (!input) return;
-            const isPassword = input.type === 'password';
-            input.type = isPassword ? 'text' : 'password';
-            if (btn) {
-                btn.innerHTML = `<i data-lucide="${isPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
-                btn.setAttribute('title', isPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
-                btn.setAttribute('aria-label', isPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
-                if (window.lucide && typeof lucide.createIcons === 'function') {
-                    lucide.createIcons();
-                }
-            }
-        }
-        window.togglePasswordVisibility = togglePasswordVisibility;
-        if (window.lucide && typeof lucide.createIcons === 'function') {
-            document.addEventListener('DOMContentLoaded', () => lucide.createIcons());
-        }
-    </script>
-</body>
-</html>
+    const account = {
+      username: val('username'), display_name: val('display_name'),
+      password: $('password').value, confirm_password: $('confirm_password').value, line_token: q.get('line_token') || '',
+    };
+    if (invited) {
+      await post('/api/org/join-via-invite', { ...account, token: q.get('invite'), email: q.get('email'), org_id: q.get('org_id') });
+      location.href = '/welcome/photo';
+      return true;
+    }
+    await post('/api/org/signup', { ...account, org_name: val('org_name') });
+    // ไปต่อได้เฉพาะหน้าในเว็บนี้ โดยแวะใส่รูปโปรไฟล์ก่อน
+    const next = new URL(q.get('redirect') || '/onboarding', location.origin);
+    const after = {{ (plan and true or false) | tojson }} ? `/?view=plan&buy=${q.get('plan')}` : next.origin === location.origin ? next.pathname + next.search + next.hash : '/';
+    location.href = `/welcome/photo?next=${encodeURIComponent(after)}`;
+    return true;
+  });
+</script>
+{% endblock %}

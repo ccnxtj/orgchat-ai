@@ -400,7 +400,7 @@ def get_drive_contents():
         if not google_manager.drive_service:
             return jsonify({
                 "ok": False,
-                "error": "Google Drive ขององค์กรยังไม่ได้เชื่อมต่อค่ะ กรุณาเชื่อมต่อในเมนูการตั้งค่า"
+                "error": "องค์กรยังไม่ได้เชื่อมต่อ Google Drive"
             }), 400
             
         contents = google_drive_service.list_folder_contents(folder_id)

@@ -3745,7 +3745,7 @@ def process_line_command(text, user_id, reply_token, group_id=None):
             selected_persona_id = org_personas.get(str(_line_org_id), "default")
             persona = None
             if selected_persona_id and str(selected_persona_id).isdigit():
-                persona = database.get_persona(int(selected_persona_id))
+                persona = database.get_persona(int(selected_persona_id), _line_org_id)  # เฉพาะบุคลิกขององค์กรนี้
             
             if persona:
                 system_prompt = (

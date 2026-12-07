@@ -43,7 +43,7 @@ def user_exists(username: str) -> bool:
 def get_user_profile(username):
     conn = _get_conn()
     cursor = conn.cursor()
-    cursor.execute("SELECT username, display_name, avatar_url, background_url, department, line_user_id FROM user_profiles WHERE username = ?", (username,))
+    cursor.execute("SELECT username, display_name, avatar_url, background_url, department, line_user_id, line_login_id FROM user_profiles WHERE username = ?", (username,))
     row = cursor.fetchone()
     conn.close()
     if row:
@@ -53,7 +53,8 @@ def get_user_profile(username):
             "avatar_url": row[2],
             "background_url": row[3],
             "department": row[4] or "General",
-            "line_user_id": row[5] or ""
+            "line_user_id": row[5] or "",
+            "line_login_id": row[6] or ""
         }
     return {
         "username": username,

@@ -1764,6 +1764,13 @@ def delete_wiki_page_route(slug):
     return jsonify({"ok": False}), 500
 
 
+def _can_manage_kanban(item, org_id):
+    """แก้หรือลบคอลัมน์/การ์ดได้ถ้าเป็นคนสร้าง ผู้ดูแลระบบ หรือผู้ดูแลองค์กร
+    (คอลัมน์เริ่มต้น รอทำ กำลังทำ เสร็จแล้ว ถูกสร้างโดย System ผู้ดูแลองค์กรจึงต้องจัดการได้)"""
+    user = session.get("user")
+    return item.get("created_by") == user or is_admin() or bool(org_id and database.is_org_admin(org_id, user))
+
+
 @social_bp.route("/api/kanban/board", methods=["GET"])
 @login_required
 def kanban_get_board():
@@ -1791,9 +1798,9 @@ def kanban_update_column(col_id):
     user = session.get("user")
     col = database.kanban_get_column(col_id, org_id=org_id)
     if not col:
-        return jsonify({"ok": False, "error": "ไม่พบ column"}), 404
-    if col.get("created_by") != user and not is_admin():
-        return jsonify({"ok": False, "error": "ไม่มีสิทธิ์แก้ไข column นี้"}), 403
+        return jsonify({"ok": False, "error": "ไม่พบคอลัมน์นี้"}), 404
+    if not _can_manage_kanban(col, org_id):
+        return jsonify({"ok": False, "error": "แก้คอลัมน์นี้ได้เฉพาะคนที่สร้างหรือผู้ดูแลองค์กร"}), 403
     data = request.json or {}
     database.kanban_update_column(col_id, title=data.get("title"), color=data.get("color"))
     return jsonify({"ok": True})
@@ -1806,9 +1813,9 @@ def kanban_delete_column(col_id):
     user = session.get("user")
     col = database.kanban_get_column(col_id, org_id=org_id)
     if not col:
-        return jsonify({"ok": False, "error": "ไม่พบ column"}), 404
-    if col.get("created_by") != user and not is_admin():
-        return jsonify({"ok": False, "error": "ไม่มีสิทธิ์ลบ column นี้"}), 403
+        return jsonify({"ok": False, "error": "ไม่พบคอลัมน์นี้"}), 404
+    if not _can_manage_kanban(col, org_id):
+        return jsonify({"ok": False, "error": "ลบคอลัมน์นี้ได้เฉพาะคนที่สร้างหรือผู้ดูแลองค์กร"}), 403
     ok = database.kanban_delete_column(col_id)
     return jsonify({"ok": ok})
 
@@ -1960,9 +1967,9 @@ def kanban_delete_card(card_id):
     user = session.get("user")
     card = database.kanban_get_card(card_id)
     if not card:
-        return jsonify({"ok": False, "error": "ไม่พบ card"}), 404
-    if card.get("created_by") != user and not is_admin():
-        return jsonify({"ok": False, "error": "ไม่มีสิทธิ์ลบ card นี้"}), 403
+        return jsonify({"ok": False, "error": "ไม่พบงานนี้"}), 404
+    if not _can_manage_kanban(card, org_id):
+        return jsonify({"ok": False, "error": "ลบงานนี้ได้เฉพาะคนที่สร้างหรือผู้ดูแลองค์กร"}), 403
     ok = database.kanban_delete_card(card_id)
     return jsonify({"ok": ok})
 

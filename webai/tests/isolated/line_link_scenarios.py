@@ -140,7 +140,7 @@ body = r.get_data(as_text=True)
 check("linking an owned LINE shows the confirmation page", r.status_code == 200 and "confirm-move" in body and "bob" in body, f"{r.status_code}")
 check("…and nothing moved yet (2c)", owner(LID) == "bob", str(owner(LID)))
 import re
-m = re.search(r'token:("[^"]+")', body)
+m = re.search(r'token: *("[^"]+")', body)
 tok = json.loads(m.group(1)) if m else None
 check("confirmation page carries a token", bool(tok))
 
@@ -155,7 +155,7 @@ check("token is single-use", r.status_code == 400)
 # wrong logged-in user cannot use someone else's token
 CUR.update(id=LID, email=None)
 r = callback({"username": "bob", "mode": "link"})
-tok2 = json.loads(re.search(r'token:("[^"]+")', r.get_data(as_text=True)).group(1))
+tok2 = json.loads(re.search(r'token: *("[^"]+")', r.get_data(as_text=True)).group(1))
 r = ca.post("/api/line/confirm-move", json={"token": tok2}, headers=ha)     # alice (logged in) tries bob's token
 check("a token cannot be used by a different logged-in account", r.status_code == 403 and owner(LID) == "alice", f"{r.status_code} {owner(LID)}")
 

@@ -38,3 +38,11 @@
   document.addEventListener('DOMContentLoaded', start);
   if (document.readyState !== 'loading') start();
 })();
+
+// ปุ่มย่อแถบเมนูด้านซ้าย จำไว้ในเครื่อง
+(function () {
+  const bar = document.getElementById('navSidebar'), btn = document.getElementById('sidebarCollapseBtn');
+  if (!bar || !btn) return;
+  bar.classList.toggle('collapsed', localStorage.getItem('sidebarCollapsed') === 'true');
+  btn.addEventListener('click', () => localStorage.setItem('sidebarCollapsed', bar.classList.toggle('collapsed')));
+})();

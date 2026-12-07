@@ -2,8 +2,7 @@
 """
 Authentication Blueprint — Login, Logout, OAuth2, QR Login, LINE Magic Link, Password Reset, Org Signup
 """
-from flask import Blueprint, request, jsonify, render_template, render_template_string, send_from_directory, send_file, abort, redirect, session, Response
-from markupsafe import escape as _html_escape
+from flask import Blueprint, request, jsonify, render_template, send_from_directory, send_file, abort, redirect, session, Response
 from werkzeug.utils import secure_filename
 import os
 from pathlib import Path
@@ -91,254 +90,6 @@ def _2fa_email_otp_pop(username: str) -> dict | None:
     data = _2fa_email_otp_get(username)
     RedisManager.delete(f"2fa_email_otp:{username}")
     return data
-
-QR_APPROVE_HTML = """<!DOCTYPE html>
-<html lang="th">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>อนุมัติเข้าสู่ระบบ - OrgChat AI</title>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --brand: #2563eb;
-            --brand-dark: #1d4ed8;
-            --success: #10b981;
-            --error: #ef4444;
-            --bg: #0b0f19;
-            --card-bg: rgba(17, 24, 39, 0.7);
-            --card-border: rgba(255, 255, 255, 0.08);
-            --text: #f3f4f6;
-            --text-muted: #9ca3af;
-        }
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-        body {
-            font-family: 'Outfit', 'Sarabun', sans-serif;
-            background: radial-gradient(circle at 50% 50%, #111827 0%, #030712 100%);
-            color: var(--text);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            overflow: hidden;
-        }
-        .glass-card {
-            width: 100%;
-            max-width: 420px;
-            background: var(--card-bg);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
-            border: 1px solid var(--card-border);
-            border-radius: 28px;
-            padding: 40px 32px;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
-            text-align: center;
-            animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        @keyframes slideUp {
-            from { opacity: 0; transform: translateY(30px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .icon-box {
-            width: 80px;
-            height: 80px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto 24px auto;
-            font-size: 36px;
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-            animation: pulse 2s infinite;
-        }
-        @keyframes pulse {
-            0% { transform: scale(1); }
-            50% { transform: scale(1.05); }
-            100% { transform: scale(1); }
-        }
-        .icon-success {
-            background: rgba(16, 185, 129, 0.1);
-            border: 2px solid var(--success);
-            color: var(--success);
-        }
-        .icon-error {
-            background: rgba(239, 68, 68, 0.1);
-            border: 2px solid var(--error);
-            color: var(--error);
-        }
-        .icon-pending {
-            background: rgba(37, 99, 235, 0.1);
-            border: 2px solid var(--brand);
-            color: var(--brand);
-        }
-        h1 {
-            font-size: 24px;
-            font-weight: 700;
-            margin-bottom: 12px;
-            color: #ffffff;
-            letter-spacing: -0.5px;
-        }
-        p {
-            font-size: 14px;
-            color: var(--text-muted);
-            line-height: 1.6;
-            margin-bottom: 30px;
-        }
-        .user-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            padding: 8px 20px;
-            border-radius: 99px;
-            font-weight: 600;
-            color: #fbbf24;
-            font-size: 15px;
-            margin-bottom: 24px;
-        }
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 100%;
-            padding: 16px;
-            border-radius: 16px;
-            font-weight: 700;
-            font-size: 15px;
-            cursor: pointer;
-            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-            font-family: inherit;
-            border: none;
-            outline: none;
-            margin-bottom: 12px;
-        }
-        .btn-primary {
-            background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%);
-            color: white;
-            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.25);
-        }
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 12px 28px rgba(37, 99, 235, 0.4);
-            filter: brightness(1.1);
-        }
-        .btn-primary:active {
-            transform: translateY(0);
-        }
-        .btn-secondary {
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            color: var(--text);
-        }
-        .btn-secondary:hover {
-            background: rgba(255, 255, 255, 0.1);
-            border-color: rgba(255, 255, 255, 0.2);
-        }
-        .spinner {
-            display: inline-block;
-            width: 20px;
-            height: 20px;
-            border: 3px solid rgba(255,255,255,.3);
-            border-radius: 50%;
-            border-top-color: #fff;
-            animation: spin 1s ease-in-out infinite;
-            margin-right: 8px;
-        }
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-        .footer {
-            margin-top: 24px;
-            font-size: 11px;
-            color: rgba(255, 255, 255, 0.25);
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-        }
-        .hidden {
-            display: none !important;
-        }
-    </style>
-</head>
-<body>
-    <div class="glass-card">
-        {% if error %}
-            <div class="icon-box icon-error">✕</div>
-            <h1>ไม่สามารถเข้าสู่ระบบได้</h1>
-            <p>{{ error }}</p>
-            <button class="btn btn-secondary" onclick="window.close()">ปิดหน้าจอนี้</button>
-        {% elif valid %}
-            <div id="approveContainer">
-                <div class="icon-box icon-pending">
-                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 17V7h5a3 3 0 0 1 0 6H9"/></svg>
-                </div>
-                <h1>อนุมัติเข้าสู่ระบบเครื่องคอมพิวเตอร์</h1>
-                <p>คุณกำลังทำการเข้าสู่ระบบบนหน้าจอคอมพิวเตอร์ด้วยชื่อบัญชี:</p>
-                <div class="user-badge">{{ user }}</div>
-                <button class="btn btn-primary" id="btnApprove" onclick="approveLogin()">
-                    อนุมัติการเข้าสู่ระบบ
-                </button>
-                <button class="btn btn-secondary" onclick="cancelLogin()">ยกเลิก</button>
-            </div>
-            
-            <div id="statusContainer" class="hidden">
-                <div class="icon-box icon-success">✓</div>
-                <h1 style="color: var(--success)">อนุมัติสำเร็จ!</h1>
-                <p>หน้าจอคอมพิวเตอร์ของคุณจะเข้าสู่ระบบในสักครู่ คุณสามารถปิดหน้าต่างนี้ได้เลยค่ะ</p>
-                <button class="btn btn-primary" onclick="window.close()">เสร็จสิ้น</button>
-            </div>
-        {% else %}
-            <div class="icon-box icon-error">✕</div>
-            <h1>ข้อมูลไม่ถูกต้อง</h1>
-            <p>ไม่พบข้อมูลคำขอ หรือคำขอเข้าสู่ระบบของคุณไม่ถูกต้อง</p>
-            <button class="btn btn-secondary" onclick="window.close()">ปิดหน้าจอนี้</button>
-        {% endif %}
-        
-        <div class="footer">
-            OrgChat AI &bull; Secure Authentication
-        </div>
-    </div>
-
-    <script>
-        async function approveLogin() {
-            const btn = document.getElementById('btnApprove');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner"></span>กำลังอนุมัติ...';
-
-            try {
-                const res = await fetch('/api/qr/approve/' + {{ token | tojson }}, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' }
-                });
-                const data = await res.json();
-                if (data.ok) {
-                    document.getElementById('approveContainer').classList.add('hidden');
-                    document.getElementById('statusContainer').classList.remove('hidden');
-                } else {
-                    alert('ไม่สามารถอนุมัติได้: ' + (data.error || 'เกิดข้อผิดพลาด'));
-                    btn.disabled = false;
-                    btn.textContent = 'อนุมัติการเข้าสู่ระบบ';
-                }
-            } catch (err) {
-                alert('เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง');
-                btn.disabled = false;
-                btn.textContent = 'อนุมัติการเข้าสู่ระบบ';
-            }
-        }
-        
-        function cancelLogin() {
-            if (confirm('คุณต้องการยกเลิกคำขอเข้าสู่ระบบนี้หรือไม่?')) {
-                window.close();
-            }
-        }
-    </script>
-</body>
-</html>"""
 
 @auth_bp.route("/api/auth/google/debug-uri")
 def auth_google_debug_uri():
@@ -428,23 +179,27 @@ def auth_google_start():
         return jsonify({"ok": False, "error": "ไม่สามารถเชื่อมต่อ Google ได้ กรุณาลองใหม่"}), 500
 
 
+def _google_failed(text, back="/"):
+    return render_template("message.html", mood="no", title="เชื่อม Google ไม่สำเร็จ", text=text, links=[("กลับไปลองใหม่", back)])
+
+
 @auth_bp.route("/api/auth/google/callback")
 def auth_google_callback():
     """Handle Google OAuth2 callback — exchange code for tokens."""
     if not OAUTH2_AVAILABLE:
-        return "<h1>OAuth2 ไม่พร้อมใช้งาน</h1>", 503
+        return _google_failed("ระบบยังไม่เปิดใช้การเชื่อม Google"), 503
 
     # Verify state — อ่านจาก server-side store ไม่พึ่ง session cookie
     state = request.args.get('state')
     state_data = _pop_oauth_state(state) if state else None
     if not state_data:
-        return "<h1>Invalid state — กรุณาลองใหม่</h1><p><a href='/'>กลับหน้าหลัก</a></p>", 400
+        return _google_failed("ลิงก์หมดอายุแล้ว กลับไปกดเชื่อมต่อใหม่อีกครั้ง"), 400
 
     username = state_data.get("username") or session.get("user")
     if not username:
-        return "<h1>กรุณาเข้าสู่ระบบก่อน</h1><p><a href='/'>กลับหน้าหลัก</a></p>", 401
+        return _google_failed("เข้าสู่ระบบ OrgChat ก่อน แล้วเชื่อมต่ออีกครั้ง"), 401
     if not database.user_exists(username):
-        return "<h1>ไม่พบผู้ใช้นี้ในระบบ</h1><p><a href='/'>กลับหน้าหลัก</a></p>", 404
+        return _google_failed("ไม่พบบัญชีนี้ในระบบ"), 404
 
     # Ensure session is restored/persisted so the user does not get logged out or blocked by loginOverlay
     session["user"] = username
@@ -479,7 +234,7 @@ def auth_google_callback():
 
     authorization_code = request.args.get('code')
     if not authorization_code:
-        return f"<h1>ไม่พบ authorization code</h1><p><a href='/?google_error=1{target_hash}'>กลับหน้าหลัก</a></p>", 400
+        return _google_failed("Google ไม่ได้ส่งสิทธิ์กลับมา ลองเชื่อมต่อใหม่อีกครั้ง", f"/?google_error=1{target_hash}"), 400
 
     try:
         redirect_uri = state_data.get("redirect_uri", oauth2_service.redirect_uri)
@@ -507,7 +262,7 @@ def auth_google_callback():
                 connected_by=username
             )
             setup_ok = oauth2_service.setup_org_workspace(org_id, google_email, connected_by=username)
-            scope_label = "บริษัท (ทุกคนในองค์กรใช้ร่วมกัน)"
+            scope_label = "ทุกคนในองค์กร"
         else:
             # บันทึกโทเค็นส่วนตัว
             database.save_google_token(
@@ -523,7 +278,7 @@ def auth_google_callback():
                 database.update_user_profile(username, display_name=google_name,
                                              avatar_url=token_result.get('picture'))
             setup_ok = oauth2_service.setup_user_workspace(username, google_email)
-            scope_label = "ส่วนตัว"
+            scope_label = "เฉพาะคุณ"
 
         GoogleWorkspaceManager.invalidate_user_cache(username)
         if org_id:
@@ -533,43 +288,16 @@ def auth_google_callback():
 
         return_url = f"/?google_connected=1{target_hash}"
 
-        _CSS = """body{font-family:'Sarabun','Inter',sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}
-        .card{background:white;border-radius:20px;padding:40px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3);max-width:460px}
-        .email{background:#F0FDF4;color:#059669;padding:8px 16px;border-radius:10px;font-weight:600;display:inline-block;margin:10px 0}
-        .badge{background:#EFF6FF;color:#1D4ED8;padding:4px 12px;border-radius:20px;font-size:13px;font-weight:600}
-        .btn{display:inline-block;background:#1D4ED8;color:white;padding:12px 30px;border-radius:12px;text-decoration:none;font-weight:600;margin-top:20px}"""
-
+        facts = [("บัญชี Google", google_email), ("ใช้กับ", scope_label)]
         if setup_ok:
-            return render_template_string(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>เชื่อมต่อสำเร็จ!</title>
-            <style>{_CSS}</style>
-            <script>setTimeout(()=>{{window.location.href='{return_url}';}},2000);</script>
-            </head>
-            <body style="background:linear-gradient(135deg,#667eea,#764ba2)">
-            <div class="card">
-              <div style="font-size:48px">✅</div>
-              <h1 style="color:#059669">เชื่อมต่อ Google สำเร็จ!</h1>
-              <span class="badge">ระดับ: {{{{ scope }}}}</span>
-              <br><div class="email">{{{{ email }}}}</div>
-              <p style="color:#475569">ระบบสร้าง Google Sheets และโฟลเดอร์ Drive เรียบร้อยแล้ว</p>
-              <p style="color:#94a3b8;font-size:13px">กำลังกลับหน้าหลักใน 2 วินาที...</p>
-              <a href="{return_url}" class="btn">กลับสู่ระบบ</a>
-            </div></body></html>""", email=google_email, scope=scope_label)
-        else:
-            return render_template_string(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>เชื่อมต่อ (บางส่วน)</title>
-            <style>{_CSS}</style>
-            <script>setTimeout(()=>{{window.location.href='{return_url}';}},3000);</script>
-            </head>
-            <body style="background:linear-gradient(135deg,#f59e0b,#ef4444)">
-            <div class="card">
-              <h1 style="color:#D97706">⚠️ เชื่อมต่อสำเร็จ แต่สร้าง Workspace ไม่สมบูรณ์</h1>
-              <span class="badge">ระดับ: {{{{ scope }}}}</span>
-              <p style="color:#475569">บัญชีเชื่อมต่อแล้ว แต่สร้าง Sheets/Drive ไม่สำเร็จ ลองยกเลิกแล้วเชื่อมต่อใหม่</p>
-              <a href="{return_url}" class="btn">กลับสู่ระบบ</a>
-            </div></body></html>""", scope=scope_label)
+            return render_template("message.html", title="เชื่อม Google แล้ว", text="สร้าง Google Sheets และโฟลเดอร์ใน Drive ให้แล้ว",
+                                   facts=facts, links=[("ไปต่อ", return_url)], go=return_url)
+        return render_template("message.html", mood="busy", title="เชื่อม Google แล้ว แต่ยังไม่ครบ", facts=facts,
+                               text="สร้าง Google Sheets หรือโฟลเดอร์ใน Drive ไม่สำเร็จ ยกเลิกการเชื่อมต่อแล้วลองใหม่", links=[("กลับไปตั้งค่า", return_url)])
 
     except Exception as e:
         logger.error(f"OAuth2 callback error: {e}")
-        return f"<h1>เกิดข้อผิดพลาด</h1><p>{_html_escape(str(e))}</p><p><a href='/'>กลับหน้าหลัก</a></p>", 500
+        return _google_failed(str(e)), 500
 
 
 @auth_bp.route("/api/auth/google/status")
@@ -667,526 +395,22 @@ def auth_google_disconnect():
 
 
 def render_link_error(error, title=None, is_login=True):
-    header_title = title or ("เข้าสู่ระบบด้วย LINE ไม่สำเร็จ" if is_login else "เกิดข้อผิดพลาดในการผูกบัญชี")
-    primary_btn = """
-        <a href="/api/line/login-init" class="btn btn-primary" style="background:#06C755; color:#ffffff; font-weight:700; text-decoration:none; display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:12px; border:none;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="#ffffff"><path d="M19.365 9.864c0-4.043-3.606-7.324-8.04-7.324-4.433 0-8.04 3.281-8.04 7.324 0 3.623 2.902 6.666 6.827 7.234.266.058.628.175.72.401.082.204.054.523.026.729l-.112.7c-.035.21-.164.823.722.449.886-.374 4.779-2.816 6.518-4.821 1.101-1.226 1.379-2.476 1.379-4.692z"/></svg>
-            ลองเข้าสู่ระบบด้วย LINE อีกครั้ง
-        </a>
-        <a href="/" class="btn" style="text-decoration:none; display:block;">กลับสู่หน้าหลัก / เข้าสู่ระบบด้วยวิธีอื่น</a>
-    """ if is_login else """
-        <a href="javascript:window.close();" class="btn">ปิดหน้าต่างนี้</a>
-        <a href="/" class="btn" style="text-decoration:none; display:block; margin-top:8px;">กลับสู่หน้าหลัก</a>
-    """
-    
-    return f"""
-    <!DOCTYPE html>
-    <html lang="th">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>{header_title} - OrgChat AI</title>
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
-        <style>
-            :root {{
-                --error: #EF4444;
-                --bg: #0D0D0D;
-                --card-bg: rgba(25, 25, 25, 0.75);
-                --card-border: rgba(239, 68, 68, 0.25);
-                --text: #F3F4F6;
-                --text-muted: #9CA3AF;
-            }}
-            * {{
-                box-sizing: border-box;
-                margin: 0;
-                padding: 0;
-            }}
-            body {{
-                font-family: 'Outfit', 'Sarabun', sans-serif;
-                background: radial-gradient(circle at 50% 50%, #1c1515 0%, #0d0d0d 100%);
-                color: var(--text);
-                min-height: 100vh;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 20px;
-                overflow-x: hidden;
-            }}
-            .container {{
-                width: 100%;
-                max-width: 440px;
-                background: var(--card-bg);
-                backdrop-filter: blur(20px);
-                -webkit-backdrop-filter: blur(20px);
-                border: 1px solid var(--card-border);
-                border-radius: 24px;
-                padding: 40px 28px;
-                box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-                text-align: center;
-                animation: fadeIn 0.5s ease-out forwards;
-            }}
-            @keyframes fadeIn {{
-                from {{ opacity: 0; transform: translateY(15px); }}
-                to {{ opacity: 1; transform: translateY(0); }}
-            }}
-            .error-icon {{
-                width: 68px;
-                height: 68px;
-                background: rgba(239, 68, 68, 0.12);
-                border: 2px solid var(--error);
-                color: var(--error);
-                border-radius: 50%;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 30px;
-                font-weight: 700;
-                margin: 0 auto 24px auto;
-                box-shadow: 0 0 24px rgba(239, 68, 68, 0.2);
-            }}
-            h1 {{
-                font-size: 20px;
-                font-weight: 700;
-                margin-bottom: 14px;
-                color: #FFFFFF;
-            }}
-            p {{
-                font-size: 14px;
-                color: var(--text-muted);
-                line-height: 1.6;
-                margin-bottom: 28px;
-                word-break: break-word;
-            }}
-            .btn {{
-                display: inline-block;
-                width: 100%;
-                background: rgba(255, 255, 255, 0.08);
-                border: 1px solid rgba(255, 255, 255, 0.15);
-                color: var(--text);
-                font-weight: 600;
-                font-size: 14px;
-                padding: 13px;
-                border-radius: 12px;
-                cursor: pointer;
-                transition: all 0.2s;
-                text-decoration: none;
-                font-family: inherit;
-            }}
-            .btn:hover {{
-                background: rgba(255, 255, 255, 0.15);
-                border-color: rgba(255, 255, 255, 0.25);
-            }}
-            .footer-info {{
-                margin-top: 32px;
-                font-size: 11px;
-                color: rgba(255, 255, 255, 0.25);
-                letter-spacing: 0.5px;
-            }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <div class="error-icon">!</div>
-            <h1>{header_title}</h1>
-            <p>{error}</p>
-            
-            {primary_btn}
-            
-            <div class="footer-info">
-                ORGCHAT AI SYSTEM &bull; AUTHENTICATION
-            </div>
-        </div>
-    </body>
-    </html>
-    """
+    return render_template("message.html", mood="no", text=error,
+                           title=title or ("เข้าสู่ระบบด้วย LINE ไม่สำเร็จ" if is_login else "เชื่อม LINE ไม่สำเร็จ"),
+                           links=[("ลองอีกครั้ง", "/api/line/login-init"), ("เข้าสู่ระบบด้วยวิธีอื่น", "/")] if is_login else [("กลับหน้าหลัก", "/")])
+
 
 def render_success_page(username):
-    return f"""
-    <!DOCTYPE html>
-    <html lang="th">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>ผูกบัญชีสำเร็จ - OrgChat AI</title>
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
-        <style>
-            :root {{
-                --success: #10B981;
-                --bg: #0D0D0D;
-                --card-bg: rgba(25, 25, 25, 0.65);
-                --card-border: rgba(16, 185, 129, 0.2);
-                --text: #F3F4F6;
-                --text-muted: #9CA3AF;
-            }}
-            * {{
-                box-sizing: border-box;
-                margin: 0;
-                padding: 0;
-            }}
-            body {{
-                font-family: 'Outfit', 'Sarabun', sans-serif;
-                background: radial-gradient(circle at 50% 50%, #151a18 0%, #0d0d0d 100%);
-                color: var(--text);
-                min-height: 100vh;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 20px;
-                overflow-x: hidden;
-            }}
-            .container {{
-                width: 100%;
-                max-width: 440px;
-                background: var(--card-bg);
-                backdrop-filter: blur(20px);
-                -webkit-backdrop-filter: blur(20px);
-                border: 1px solid var(--card-border);
-                border-radius: 24px;
-                padding: 48px 32px;
-                box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-                text-align: center;
-                animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-            }}
-            @keyframes fadeIn {{
-                from {{ opacity: 0; transform: translateY(20px); }}
-                to {{ opacity: 1; transform: translateY(0); }}
-            }}
-            .success-icon {{
-                width: 72px;
-                height: 72px;
-                background: rgba(16, 185, 129, 0.1);
-                border: 2px solid var(--success);
-                color: var(--success);
-                border-radius: 50%;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 32px;
-                margin: 0 auto 28px auto;
-                box-shadow: 0 0 20px rgba(16, 185, 129, 0.2);
-                animation: scaleIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both;
-            }}
-            @keyframes scaleIn {{
-                from {{ transform: scale(0); opacity: 0; }}
-                to {{ transform: scale(1); opacity: 1; }}
-            }}
-            h1 {{
-                font-size: 22px;
-                font-weight: 700;
-                margin-bottom: 12px;
-                color: #FFFFFF;
-            }}
-            .username-badge {{
-                display: inline-block;
-                background: rgba(255, 255, 255, 0.05);
-                border: 1px solid rgba(255, 255, 255, 0.1);
-                color: #D4AF37;
-                padding: 6px 16px;
-                border-radius: 99px;
-                font-weight: 600;
-                font-size: 14px;
-                margin-bottom: 20px;
-            }}
-            p {{
-                font-size: 15px;
-                color: var(--text-muted);
-                line-height: 1.6;
-                margin-bottom: 32px;
-            }}
-            .info-box {{
-                background: rgba(255, 255, 255, 0.02);
-                border: 1px solid rgba(255, 255, 255, 0.05);
-                border-radius: 16px;
-                padding: 16px;
-                text-align: left;
-                font-size: 13px;
-                color: var(--text-muted);
-                line-height: 1.5;
-            }}
-            .info-item {{
-                display: flex;
-                margin-bottom: 8px;
-            }}
-            .info-item:last-child {{
-                margin-bottom: 0;
-            }}
-            .info-label {{
-                font-weight: bold;
-                color: var(--text);
-                width: 24px;
-                flex-shrink: 0;
-            }}
-            .footer-info {{
-                margin-top: 40px;
-                font-size: 11px;
-                color: rgba(255, 255, 255, 0.2);
-                letter-spacing: 0.5px;
-            }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <div class="success-icon">&#10003;</div>
-            <h1>ผูกบัญชีสำเร็จเรียบร้อยค่ะ!</h1>
-            <div class="username-badge">{username}</div>
-            <p>ยินดีด้วยค่ะ บัญชี LINE ของคุณได้รับการผูกกับระบบ OrgChat AI เรียบร้อยแล้ว ต่อจากนี้ สลิปและไฟล์ที่คุณส่งใน LINE จะถูกบันทึกเข้า Drive และ Sheet ส่วนตัวของคุณโดยตรงโดยอัตโนมัติค่ะ</p>
-            
-            <div class="info-box">
-                <div class="info-item">
-                    <span class="info-label">&#128161;</span>
-                    <span>ตอนนี้คุณสามารถกลับไปใช้งานที่แชท LINE Bot ได้ตามปกติเลยนะคะ</span>
-                </div>
-            </div>
-            
-            <div class="footer-info">
-                ORGCHAT AI SYSTEM &bull; SECURE CONNECTION
-            </div>
-        </div>
-    </body>
-    </html>
-    """
-
-
-_MAGIC_GOOGLE_HTML = '''
-            <div id="gBtnWrap" style="display:flex;justify-content:center;margin:4px 0 6px;"></div>
-            <div id="gMsg" style="min-height:18px;text-align:center;font-size:13px;color:#fca5a5;margin-bottom:6px;"></div>
-            <div style="display:flex;align-items:center;gap:10px;margin:10px 0 14px;color:rgba(255,255,255,.35);font-size:12px;">
-              <span style="flex:1;height:1px;background:rgba(255,255,255,.12)"></span>หรือกรอกชื่อผู้ใช้/รหัสผ่าน<span style="flex:1;height:1px;background:rgba(255,255,255,.12)"></span>
-            </div>
-            <script src="https://accounts.google.com/gsi/client" async defer></script>
-            <script>
-            (function(){
-              var TOKEN = __TOKEN__, CID = __CID__, moved = false;
-              function post(cred){
-                var msg = document.getElementById('gMsg'); msg.style.color = '#fca5a5'; msg.textContent = '';
-                fetch('/line/link_magic/google', {method:'POST', headers:{'Content-Type':'application/json'},
-                  body: JSON.stringify({token: TOKEN, credential: cred, confirm_move: moved})})
-                .then(function(r){ return r.json().then(function(j){ return {s:r.status, j:j}; }); })
-                .then(function(x){
-                  if (x.j.ok) { document.open(); document.write(x.j.html); document.close(); return; }
-                  if (x.s === 409 && x.j.needs_confirm) {
-                    if (confirm('LINE นี้ผูกกับบัญชี "' + x.j.owner + '" อยู่แล้ว\\nต้องการย้ายมาผูกกับบัญชีนี้หรือไม่?\\n(บัญชีเดิมจะล็อกอินด้วย LINE นี้ไม่ได้อีก)')) { moved = true; post(cred); }
-                    return;
-                  }
-                  msg.textContent = x.j.error || 'ผูกบัญชีไม่สำเร็จ';
-                }).catch(function(){ msg.textContent = 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'; });
-              }
-              function init(){
-                if (!window.google || !google.accounts) { return setTimeout(init, 300); }
-                google.accounts.id.initialize({client_id: CID, callback: function(r){ post(r.credential); }});
-                google.accounts.id.renderButton(document.getElementById('gBtnWrap'), {theme:'filled_black', size:'large', text:'continue_with', shape:'pill', width:300, locale:'th'});
-              }
-              init();
-            })();
-            </script>
-'''
+    return render_template("message.html", title="เชื่อม LINE แล้ว", facts=[("บัญชี", username)],
+                           text="กลับไปที่แชท LINE แล้วส่งสลิปหรือไฟล์ได้เลย ระบบจะเก็บเข้า Drive และ Sheets ให้")
 
 
 def render_login_page(token, error=None):
-    error_html = f'<div class="error-msg">&#9888; {error}</div>' if error else ''
-    # ปุ่ม Google: ผู้ใช้ที่สมัครด้วย Google/LINE ไม่มีรหัสผ่านให้กรอก จึงต้องมีทางพิสูจน์ตัวตนอีกทาง (ตรวจ ID token ฝั่งเซิร์ฟเวอร์)
-    _gcid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
-    google_html = ""
-    if _gcid and GOOGLE_AUTH_AVAILABLE:
-        google_html = _MAGIC_GOOGLE_HTML.replace("__TOKEN__", json.dumps(token or "")).replace("__CID__", json.dumps(_gcid))
-    
-    # ปุ่ม LINE Login สำหรับผู้ใช้งานที่สะดวกผ่าน LINE SSO
-    _line_cfg = _get_line_login_config()
-    line_html = ""
-    if _line_cfg and _line_cfg.get("channel_id") and _line_cfg.get("channel_id") != "2000000000":
-        line_html = f'''
-        <div style="margin-bottom: 14px;">
-            <a href="/login/line?link_token={token}" style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #06C755; color: #FFFFFF; font-weight: 700; font-size: 14px; padding: 12px; border-radius: 12px; text-decoration: none; box-shadow: 0 4px 12px rgba(6, 199, 85, 0.25); transition: all 0.2s;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M24 10.304c0-5.369-5.383-9.738-12-9.738-6.616 0-12 4.369-12 9.738 0 4.814 4.269 8.846 10.019 9.585.39.084.922.258 1.058.592.121.303.079.778.039 1.085l-.171 1.027c-.053.303-.242 1.186 1.039.645 1.281-.54 6.911-4.069 9.428-6.967 1.739-1.891 2.588-3.775 2.588-5.967z"/></svg>
-                <span>เข้าสู่ระบบด้วย LINE เพื่อผูกบัญชี</span>
-            </a>
-        </div>
-        '''
-    return f"""
-    <!DOCTYPE html>
-    <html lang="th">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>ผูกบัญชี LINE - OrgChat AI</title>
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
-        <style>
-            :root {{
-                --primary: #cda252;
-                --primary-hover: #b88d3d;
-                --bg: #0D0D0D;
-                --card-bg: rgba(25, 25, 25, 0.65);
-                --card-border: rgba(205, 170, 82, 0.15);
-                --text: #F3F4F6;
-                --text-muted: #9CA3AF;
-            }}
-            * {{
-                box-sizing: border-box;
-                margin: 0;
-                padding: 0;
-            }}
-            body {{
-                font-family: 'Outfit', 'Sarabun', sans-serif;
-                background: radial-gradient(circle at 50% 50%, #1c1a17 0%, #0d0d0d 100%);
-                color: var(--text);
-                min-height: 100vh;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 20px;
-                overflow-x: hidden;
-            }}
-            .container {{
-                width: 100%;
-                max-width: 440px;
-                background: var(--card-bg);
-                backdrop-filter: blur(20px);
-                -webkit-backdrop-filter: blur(20px);
-                border: 1px solid var(--card-border);
-                border-radius: 24px;
-                padding: 40px 32px;
-                box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-                text-align: center;
-                position: relative;
-                animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-            }}
-            @keyframes fadeIn {{
-                from {{ opacity: 0; transform: translateY(20px); }}
-                to {{ opacity: 1; transform: translateY(0); }}
-            }}
-            .logo-container {{
-                margin-bottom: 24px;
-            }}
-            .logo {{
-                font-size: 28px;
-                font-weight: 700;
-                letter-spacing: 2px;
-                background: linear-gradient(135deg, #FFF 30%, var(--primary) 100%);
-                -webkit-background-clip: text;
-                -webkit-text-fill-color: transparent;
-            }}
-            h1 {{
-                font-size: 20px;
-                font-weight: 600;
-                margin-bottom: 8px;
-                color: var(--text);
-            }}
-            p {{
-                font-size: 14px;
-                color: var(--text-muted);
-                line-height: 1.6;
-                margin-bottom: 28px;
-            }}
-            .form-group {{
-                margin-bottom: 20px;
-                text-align: left;
-            }}
-            label {{
-                display: block;
-                font-size: 13px;
-                font-weight: 600;
-                color: var(--text-muted);
-                margin-bottom: 8px;
-                text-transform: uppercase;
-                letter-spacing: 1px;
-            }}
-            input {{
-                width: 100%;
-                background: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 12px;
-                padding: 14px 16px;
-                font-size: 15px;
-                color: var(--text);
-                outline: none;
-                transition: all 0.3s;
-                font-family: inherit;
-            }}
-            input:focus {{
-                border-color: var(--primary);
-                background: rgba(255, 255, 255, 0.06);
-                box-shadow: 0 0 0 4px rgba(205, 170, 82, 0.1);
-            }}
-            .error-msg {{
-                background: rgba(239, 68, 68, 0.1);
-                border: 1px solid rgba(239, 68, 68, 0.25);
-                color: #F87171;
-                border-radius: 12px;
-                padding: 12px 16px;
-                font-size: 14px;
-                text-align: left;
-                margin-bottom: 20px;
-                line-height: 1.5;
-            }}
-            .btn {{
-                width: 100%;
-                background: linear-gradient(135deg, var(--primary) 0%, #b88d3d 100%);
-                color: #0D0D0D;
-                font-weight: 700;
-                font-size: 15px;
-                padding: 14px;
-                border: none;
-                border-radius: 12px;
-                cursor: pointer;
-                transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-                margin-top: 10px;
-                font-family: inherit;
-                box-shadow: 0 4px 12px rgba(205, 170, 82, 0.2);
-            }}
-            .btn:hover {{
-                transform: translateY(-2px);
-                box-shadow: 0 6px 20px rgba(205, 170, 82, 0.35);
-                background: linear-gradient(135deg, #e3b865 0%, var(--primary) 100%);
-            }}
-            .btn:active {{
-                transform: translateY(0);
-            }}
-            .footer-info {{
-                margin-top: 32px;
-                font-size: 11px;
-                color: rgba(255, 255, 255, 0.3);
-                letter-spacing: 0.5px;
-            }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <div class="logo-container">
-                <span class="logo">ORGCHAT AI</span>
-            </div>
-            <h1>เชื่อมต่อ LINE Bot ของคุณ</h1>
-            <p>กรุณาลงชื่อเข้าใช้ด้วยบัญชี OrgChat AI ของคุณเพื่อผูกบัญชี LINE Bot และเข้าถึงระบบจัดเก็บเอกสารอัตโนมัติค่ะ</p>
-            
-            {error_html}
-
-            {line_html}
-
-            {google_html}
-
-            <form method="POST" action="/line/link_magic?token={token}">
-                <div class="form-group">
-                    <label for="username">ชื่อผู้ใช้ (Username)</label>
-                    <input type="text" id="username" name="username" placeholder="ระบุชื่อผู้ใช้ของคุณ" required autocomplete="username">
-                </div>
-                <div class="form-group">
-                    <label for="password">รหัสผ่าน (Password)</label>
-                    <input type="password" id="password" name="password" placeholder="ระบุรหัสผ่านของคุณ" required autocomplete="current-password">
-                </div>
-                <button type="submit" class="btn">ผูกบัญชีใช้งาน</button>
-            </form>
-
-            <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.1); text-align: center;">
-                <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px;">ยังไม่มีบัญชี OrgChat AI ใช่ไหมคะ?</p>
-                <a href="/signup?line_token={token}" style="display: inline-block; padding: 10px 18px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #FFFFFF; font-size: 13px; font-weight: 600; border-radius: 10px; text-decoration: none; transition: all 0.2s;">✨ สมัครสมาชิกใหม่ (พร้อมผูก LINE ทันที) →</a>
-            </div>
-            
-            <div class="footer-info">
-                SECURE AUTHENTICATION &bull; ORGCHAT SYSTEM
-            </div>
-        </div>
-    </body>
-    </html>
-    """
+    """หน้าเข้าสู่ระบบเพื่อผูก LINE · ปุ่ม Google มีไว้ให้คนที่สมัครด้วย Google ซึ่งไม่มีรหัสผ่าน"""
+    line_cfg = _get_line_login_config()
+    return render_template("line_link.html", token=token, error_text=error,
+                           google_client_id=GOOGLE_AUTH_AVAILABLE and os.environ.get("GOOGLE_CLIENT_ID", "").strip(),
+                           line_login=line_cfg and line_cfg.get("channel_id") not in (None, "", "2000000000"))
 
 
 @auth_bp.route("/line/link_magic/google", methods=["POST"])
@@ -1241,14 +465,14 @@ def line_link_magic_google():
     database.line_link_delete_for_line_user(line_user_id)
     PENDING_LINE_LINKS.pop(token, None)
     database.log_event(f"Bound LINE bot ID via Google proof ({email})", user=username, org_id=1)
-    return jsonify({"ok": True, "html": render_success_page(username)})
+    return jsonify({"ok": True})
 
 
 @auth_bp.route("/line/link_magic", methods=['GET', 'POST'])
 def line_link_magic():
     token = request.args.get('token')
     if not token:
-        return render_link_error("โทเค็นสำหรับผูกบัญชีไม่ถูกต้องหรือหมดอายุแล้วค่ะ"), 400
+        return render_link_error("ลิงก์หมดอายุแล้ว พิมพ์ /link ในแชท LINE เพื่อขอลิงก์ใหม่", is_login=False), 400
 
     # อ่านจาก DB (multi-worker safe) พร้อม fallback memory เผื่อ migration
     link_data = database.line_link_get(token)
@@ -1259,12 +483,12 @@ def line_link_magic():
             link_data = {"line_user_id": _mem["line_user_id"],
                          "expires_at": _mem.get("timestamp", 0) + 600}
         else:
-            return render_link_error("โทเค็นสำหรับผูกบัญชีไม่ถูกต้องหรือหมดอายุแล้วค่ะ"), 400
+            return render_link_error("ลิงก์หมดอายุแล้ว พิมพ์ /link ในแชท LINE เพื่อขอลิงก์ใหม่", is_login=False), 400
 
     if time.time() > link_data.get("expires_at", 0):
         database.line_link_delete(token)
         PENDING_LINE_LINKS.pop(token, None)
-        return render_link_error("โทเค็นสำหรับผูกบัญชีหมดอายุแล้วค่ะ กรุณาขอลิงก์ใหม่ใน LINE Bot อีกครั้งนะคะ"), 400
+        return render_link_error("ลิงก์หมดอายุแล้ว พิมพ์ /link ในแชท LINE เพื่อขอลิงก์ใหม่", is_login=False), 400
 
     line_user_id = link_data["line_user_id"]
 
@@ -1543,66 +767,37 @@ def api_login():
 
 _2FA_EMAIL_OTP_CACHE = {}  # { username: {"otp": str, "expires": float} }
 
-def send_2fa_email_otp(to_email: str, otp_code: str) -> tuple[bool, str]:
+def send_email(to_email: str, subject: str, **content) -> tuple[bool, str]:
+    """ส่งอีเมลด้วยหน้าตาจาก templates/email.html · content: title, intro, note และ code+minutes หรือ link+link_text"""
     import smtplib
     from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
 
-    smtp_server = os.environ.get("SMTP_SERVER", "").strip()
-    smtp_port = os.environ.get("SMTP_PORT", "").strip()
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
-    smtp_sender = os.environ.get("SMTP_SENDER", smtp_user).strip()
-
-    if not smtp_server or not smtp_user or not smtp_password:
-        return False, "ระบบ SMTP อีเมลยังไม่ได้ตั้งค่าใน .env"
-
+    cfg = {k: os.environ.get(f"SMTP_{k}", "").strip() for k in ("SERVER", "PORT", "USER", "PASSWORD", "SENDER")}
+    if not (cfg["SERVER"] and cfg["USER"] and cfg["PASSWORD"]):
+        logger.warning("SMTP credentials are not configured in environment. Skipping email dispatch.")
+        return False, "smtp_not_configured"
     try:
-        port = int(smtp_port) if smtp_port else 587
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"รหัส OTP ยืนยันตัวตนสองชั้น (2FA): {otp_code}"
-        msg["From"] = f"OrgChat AI <{smtp_sender}>"
+        port = int(cfg["PORT"] or 587)
+        sender = cfg["SENDER"] or cfg["USER"]
+        msg = MIMEText(render_template("email.html", **content), "html", "utf-8")
+        msg["Subject"] = " ".join(subject.split())
+        msg["From"] = f"OrgChat <{sender}>"
         msg["To"] = to_email
-
-        html_content = f"""
-        <html>
-        <body style="font-family: 'Sarabun', Arial, sans-serif; background-color: #f8fafc; padding: 40px 20px; color: #1e293b;">
-            <div style="max-width: 500px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); overflow: hidden; border: 1px solid #e2e8f0;">
-                <div style="background-color: #059669; padding: 25px; text-align: center; color: #ffffff;">
-                    <h2 style="margin: 0; font-size: 22px; font-weight: 800;">OrgChat AI Security</h2>
-                    <p style="margin: 4px 0 0 0; opacity: 0.9; font-size: 13px;">รหัส OTP สำหรับยืนยันตัวตนสองชั้น (2FA)</p>
-                </div>
-                <div style="padding: 30px; line-height: 1.6;">
-                    <p style="font-size: 15px; margin-top: 0;">สวัสดีครับ,</p>
-                    <p style="font-size: 14px;">รหัส OTP สำหรับการเข้าสู่ระบบ/ยืนยันตัวตนสองชั้นของคุณคือ:</p>
-                    
-                    <div style="background-color: #f1f5f9; border-radius: 12px; padding: 20px; text-align: center; margin: 20px 0; border: 1px dashed #cbd5e1;">
-                        <div style="font-size: 36px; font-weight: 900; letter-spacing: 8px; color: #059669; font-family: monospace;">
-                            {otp_code}
-                        </div>
-                        <p style="margin: 8px 0 0 0; font-size: 12px; color: #94a3b8;">(รหัสมีอายุ 5 นาที)</p>
-                    </div>
-
-                    <p style="font-size: 12px; color: #64748b;">หากท่านไม่ได้ทำรายการนี้ กรุณาติดต่อผู้ดูแลระบบองค์กรเพื่อความปลอดภัยของบัญชี</p>
-                </div>
-            </div>
-        </body>
-        </html>
-        """
-        msg.attach(MIMEText(html_content, "html"))
-
-        if port == 465:
-            server = smtplib.SMTP_SSL(smtp_server, port, timeout=10)
-        else:
-            server = smtplib.SMTP(smtp_server, port, timeout=10)
-            server.starttls()
-        server.login(smtp_user, smtp_password)
-        server.sendmail(smtp_sender, [to_email], msg.as_string())
-        server.quit()
-        return True, "success"
+        with (smtplib.SMTP_SSL if port == 465 else smtplib.SMTP)(cfg["SERVER"], port, timeout=10) as server:
+            if port != 465:
+                server.starttls()
+            server.login(cfg["USER"], cfg["PASSWORD"])
+            server.sendmail(sender, [to_email], msg.as_string())
+        return True, ""
     except Exception as e:
-        logger.error(f"[2FA Email OTP] Failed sending to {to_email}: {e}")
+        logger.error(f"Failed to send email to {to_email}: {e}")
         return False, str(e)
+
+
+def send_2fa_email_otp(to_email: str, otp_code: str) -> tuple[bool, str]:
+    ok, err = send_email(to_email, f"รหัสเข้าสู่ระบบ OrgChat: {otp_code}", title="รหัสเข้าสู่ระบบ", code=otp_code, minutes=5,
+                         intro="ใส่รหัสนี้เพื่อเข้าสู่ระบบต่อ", note="ถ้าคุณไม่ได้กำลังเข้าสู่ระบบ ให้เปลี่ยนรหัสผ่านและแจ้งผู้ดูแลองค์กร")
+    return ok, "ระบบยังไม่ได้ตั้งค่าอีเมล" if err == "smtp_not_configured" else err
 
 
 @auth_bp.route("/api/2fa/status", methods=["GET"])
@@ -1954,14 +1149,12 @@ def qr_approve(token):
 def qr_login_page(token):
     """Page that mobile opens after scanning QR code."""
     entry = database.qr_get_token(token)
-    if not entry:
-        return render_template_string(QR_APPROVE_HTML, token=token, error="Token ไม่ถูกต้องหรือหมดอายุ", valid=False)
-    if time.time() > entry["expires_at"]:
-        return render_template_string(QR_APPROVE_HTML, token=token, error="Token หมดอายุแล้ว กรุณาสร้าง QR Code ใหม่", valid=False)
+    if not entry or time.time() > entry["expires_at"]:
+        return render_template("message.html", mood="lost", title="QR นี้หมดอายุแล้ว", text="สร้าง QR ใหม่บนคอมพิวเตอร์ แล้วสแกนอีกครั้ง", links=[])
     user = session.get("user")
     if not user:
-        return render_template_string(QR_APPROVE_HTML, token=token, error="กรุณาเข้าสู่ระบบบนมือถือก่อน แล้วสแกนอีกครั้ง", valid=False)
-    return render_template_string(QR_APPROVE_HTML, token=token, error=None, valid=True, user=user)
+        return render_template("message.html", mood="no", title="เข้าสู่ระบบบนมือถือก่อน", text="แล้วสแกน QR อีกครั้ง", links=[("เข้าสู่ระบบ", "/login")])
+    return render_template("qr_approve.html", token=token, user=user)
 
 
 @auth_bp.route("/api/login/google", methods=["POST"])
@@ -2218,87 +1411,9 @@ def reset_password_page(token):
 
 def send_reset_password_email(to_email: str, otp_code: str, reset_url: str = "") -> tuple[bool, str]:
     """Send password reset email with 6-digit OTP code to user."""
-    import smtplib
-    import os
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-
-    smtp_server = os.environ.get("SMTP_SERVER", "").strip()
-    smtp_port = os.environ.get("SMTP_PORT", "").strip()
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
-    smtp_sender = os.environ.get("SMTP_SENDER", smtp_user).strip()
-
-    if not smtp_server or not smtp_user or not smtp_password:
-        logger.warning("[ForgotPassword] SMTP credentials are not configured in environment.")
-        return False, "smtp_not_configured"
-
-    try:
-        port = int(smtp_port) if smtp_port else 587
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"รหัส OTP สำหรับตั้งรหัสผ่านใหม่ของคุณ: {otp_code}"
-        msg["From"] = f"OrgChat AI <{smtp_sender}>"
-        msg["To"] = to_email
-
-        html_content = f"""
-        <html>
-        <body style="font-family: 'Sarabun', Arial, sans-serif; background-color: #f8fafc; padding: 40px 20px; color: #1e293b;">
-            <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); overflow: hidden; border: 1px solid #e2e8f0;">
-                <div style="background-color: #059669; padding: 30px 40px; text-align: center; color: #ffffff;">
-                    <h2 style="margin: 0; font-size: 24px; font-weight: 800;">OrgChat AI</h2>
-                    <p style="margin: 5px 0 0 0; opacity: 0.9; font-size: 14px;">รหัส OTP ตั้งรหัสผ่านใหม่</p>
-                </div>
-                <div style="padding: 40px; line-height: 1.6;">
-                    <p style="font-size: 16px; margin-top: 0;">สวัสดีครับ,</p>
-                    <p style="font-size: 16px;">เราได้รับคำขอรีเซ็ตรหัสผ่านสำหรับบัญชีที่ผูกกับอีเมล <strong>{to_email}</strong></p>
-                    
-                    <div style="background-color: #f1f5f9; border-radius: 12px; padding: 24px; text-align: center; margin: 25px 0; border: 1px dashed #cbd5e1;">
-                        <p style="margin: 0 0 10px 0; font-size: 14px; color: #475569; font-weight: bold;">รหัส OTP 6 หลักของคุณคือ:</p>
-                        <div style="font-size: 38px; font-weight: 900; letter-spacing: 10px; color: #059669; font-family: monospace;">
-                            {otp_code}
-                        </div>
-                        <p style="margin: 10px 0 0 0; font-size: 12px; color: #94a3b8;">(รหัส OTP มีอายุใช้งาน 10 นาที)</p>
-                    </div>
-
-                    <p style="font-size: 14px; color: #475569;">นำรหัส 6 หลักด้านบนไปกรอกในหน้าเว็บเพื่อตั้งรหัสผ่านใหม่ได้ทันทีครับ</p>
-
-                    {f'''
-                    <div style="text-align: center; margin: 25px 0;">
-                        <a href="{reset_url}" style="background-color: #059669; color: #ffffff; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 14px; display: inline-block;">
-                            หรือกดที่นี่เพื่อตั้งรหัสผ่านใหม่โดยตรง →
-                        </a>
-                    </div>
-                    ''' if reset_url else ''}
-
-                    <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px 16px; margin-top: 24px;">
-                        <p style="margin: 0; font-size: 13px; color: #166534;">
-                            🔒 หากคุณไม่ได้เป็นผู้ขอตั้งรหัสผ่านใหม่ ท่านสามารถข้ามและลบอีเมลฉบับนี้ทิ้งได้ทันที บัญชีของคุณยังคงปลอดภัยอยู่เสมอ
-                        </p>
-                    </div>
-                </div>
-                <div style="background-color: #f1f5f9; padding: 20px 40px; text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
-                    นี่คืออีเมลอัตโนมัติจากระบบ OrgChat AI กรุณาอย่าตอบกลับอีเมลนี้
-                </div>
-            </div>
-        </body>
-        </html>
-        """
-
-        msg.attach(MIMEText(html_content, "html"))
-
-        server = None
-        if port == 465:
-            server = smtplib.SMTP_SSL(smtp_server, port, timeout=10)
-        else:
-            server = smtplib.SMTP(smtp_server, port, timeout=10)
-            server.starttls()
-        server.login(smtp_user, smtp_password)
-        server.sendmail(smtp_sender, [to_email], msg.as_string())
-        server.quit()
-        return True, "success"
-    except Exception as e:
-        logger.error(f"[ForgotPassword] Failed to send email to {to_email}: {e}")
-        return False, str(e)
+    return send_email(to_email, f"รหัสตั้งรหัสผ่านใหม่: {otp_code}", title="ตั้งรหัสผ่านใหม่", code=otp_code, minutes=10,
+                      intro=f"ใส่รหัสนี้ในหน้าลืมรหัสผ่านของบัญชี {to_email}", link=reset_url, link_text="หรือตั้งรหัสผ่านผ่านลิงก์นี้",
+                      note="ถ้าคุณไม่ได้ขอตั้งรหัสผ่านใหม่ ลบอีเมลนี้ได้เลย รหัสผ่านเดิมยังใช้ได้ตามปกติ")
 
 
 @auth_bp.route("/api/auth/forgot-password", methods=["POST"])
@@ -2549,6 +1664,26 @@ def onboarding_page():
     )
 
 
+@auth_bp.route("/welcome/photo")
+def profile_photo_page():
+    """ขั้นใส่รูปโปรไฟล์ต่อจากหน้าสมัคร ข้ามได้ · next = หน้าที่จะไปต่อ รับเฉพาะหน้าในเว็บนี้"""
+    username = session.get("user")
+    if not username:
+        return redirect("/")
+    nxt = request.args.get("next", "/")
+    if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
+        nxt = "/"
+    profile = database.get_user_profile(username) or {}
+    name = profile.get("display_name") or username
+    # ตัวอักษรแรกที่เป็นพยัญชนะ ข้ามสระหน้าของไทย (เ แ โ ใ ไ)
+    initial = next((c for c in name if not c.isspace() and c not in "เแโใไ"), "?").upper()
+    return render_template(
+        "profile_photo.html",
+        next_url=nxt, initial=initial,
+        avatar_url=profile.get("avatar_url") or "",
+    )
+
+
 def _resolve_org_from_url():
     """ดึง org_id จาก URL param org_id ถ้ายืนยันได้จาก session user"""
     org_id_param = request.args.get("org_id", "")
@@ -2705,6 +1840,8 @@ def org_signup():
             return jsonify({"ok": False, "error": "ชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว"}), 400
         return jsonify({"ok": False, "error": str(e)}), 400
     except Exception as e:
+        if "organizations.name" in str(e):
+            return jsonify({"ok": False, "error": "มีองค์กรชื่อนี้แล้ว ใช้ชื่ออื่น หรือขอลิงก์เชิญจากผู้ดูแลองค์กรนั้น"}), 400
         logger.error(f"[Signup] atomic create failed for '{username}': {e}")
         return jsonify({"ok": False, "error": "ไม่สามารถสร้างบัญชีได้ กรุณาลองใหม่อีกครั้ง"}), 500
 
@@ -2948,96 +2085,12 @@ def _verify_invite_token(token: str, email: str, org_id: int, max_age_days: int 
 
 
 def send_invitation_email(to_email: str, org_name: str, invited_by: str, org_id: int = None) -> tuple[bool, str]:
-    import smtplib
-    import os
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-
-    smtp_server = os.environ.get("SMTP_SERVER", "").strip()
-    smtp_port = os.environ.get("SMTP_PORT", "").strip()
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
-    smtp_sender = os.environ.get("SMTP_SENDER", smtp_user).strip()
-    base_url = os.environ.get("BASE_URL", "https://openchat.sbs").strip()
-
-    if not smtp_server or not smtp_user or not smtp_password:
-        logger.warning("SMTP credentials are not configured in environment. Skipping email dispatch.")
-        return False, "smtp_not_configured"
-
-    try:
-        port = int(smtp_port) if smtp_port else 587
-
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"คุณได้รับเชิญเข้าร่วมองค์กร {org_name} บน OrgChat AI"
-        msg["From"] = f"OrgChat AI <{smtp_sender}>"
-        msg["To"] = to_email
-
-        # Build invite link with signed token so user lands on join-org page directly
-        if org_id:
-            _itok = _make_invite_token(to_email, org_id)
-            _ienc = urllib.parse.quote(to_email, safe='')
-            invite_url = f"{base_url}/signup?invite={_itok}&email={_ienc}&org_id={org_id}"
-        else:
-            invite_url = base_url
-
-        html_content = f"""
-        <html>
-        <body style="font-family: 'Sarabun', 'Helvetica Neue', Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 40px 20px; margin: 0; color: #1e293b;">
-            <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); overflow: hidden; border: 1px solid #e2e8f0;">
-                <div style="background-color: #4f46e5; padding: 30px 40px; text-align: center; color: #ffffff;">
-                    <h2 style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.025em;">OrgChat AI</h2>
-                </div>
-                <div style="padding: 40px; line-height: 1.6;">
-                    <p style="font-size: 16px; margin-top: 0;">สวัสดีครับ,</p>
-                    <p style="font-size: 16px;">คุณได้รับเชิญเข้าร่วมองค์กร <strong>{org_name}</strong> โดยคุณ <strong>{invited_by}</strong></p>
-                    <p style="font-size: 16px; margin-bottom: 10px;">คลิกปุ่มด้านล่างเพื่อตั้งค่าบัญชีและเข้าร่วมองค์กรได้ทันที:</p>
-
-                    <div style="text-align: center; margin: 30px 0;">
-                        <a href="{invite_url}" style="background-color: #4f46e5; color: #ffffff; padding: 14px 30px; border-radius: 10px; text-decoration: none; font-weight: bold; font-size: 16px; display: inline-block; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);">
-                            เข้าร่วม {org_name} บน OrgChat AI
-                        </a>
-                    </div>
-
-                    <div style="background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 12px 16px; margin-bottom: 24px;">
-                        <p style="margin: 0; font-size: 14px; color: #0c4a6e;">ℹ️ ลิงก์นี้สำหรับอีเมล <strong>{to_email}</strong> โดยเฉพาะ<br>
-                        หากคุณมีบัญชีอยู่แล้ว ให้เข้าสู่ระบบด้วยบัญชีที่ผูกกับอีเมลนี้</p>
-                    </div>
-
-                    <p style="font-size: 14px; color: #64748b; margin-top: 30px; border-top: 1px solid #e2e8f0; padding-top: 20px;">
-                        หากปุ่มด้านบนใช้งานไม่ได้ สามารถคัดลอกลิงก์นี้ไปวางที่เบราว์เซอร์ได้ครับ: <br>
-                        <a href="{invite_url}" style="color: #4f46e5; word-break: break-all;">{invite_url}</a>
-                    </p>
-                </div>
-                <div style="background-color: #f1f5f9; padding: 20px 40px; text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
-                    นี่คืออีเมลอัตโนมัติจากระบบ กรุณาอย่าตอบกลับอีเมลนี้
-                </div>
-            </div>
-        </body>
-        </html>
-        """
-
-        msg.attach(MIMEText(html_content, "html"))
-
-        server = None
-        try:
-            if port == 465:
-                server = smtplib.SMTP_SSL(smtp_server, port, timeout=10)
-            else:
-                server = smtplib.SMTP(smtp_server, port, timeout=10)
-                server.starttls()
-            server.login(smtp_user, smtp_password)
-            server.sendmail(smtp_sender, [to_email], msg.as_string())
-        finally:
-            if server:
-                try:
-                    server.quit()
-                except Exception:
-                    pass
-
-        return True, ""
-    except Exception as e:
-        logger.error(f"Failed to send email to {to_email}: {e}")
-        return False, str(e)
+    url = os.environ.get("BASE_URL", "https://openchat.sbs").strip()
+    if org_id:   # ลิงก์ที่ลงลายเซ็นไว้ พาไปหน้าเข้าร่วมองค์กรได้ทันที
+        url += f"/signup?invite={_make_invite_token(to_email, org_id)}&email={urllib.parse.quote(to_email, safe='')}&org_id={org_id}"
+    return send_email(to_email, f"{invited_by} เชิญคุณเข้าร่วม {org_name} บน OrgChat", title=f"มาทำงานด้วยกันที่ {org_name}",
+                      intro=f"{invited_by} เชิญคุณเข้าร่วมองค์กรบน OrgChat", link=url, link_text="เข้าร่วมองค์กร",
+                      note=f"ลิงก์นี้ใช้ได้กับอีเมล {to_email} เท่านั้น")
 
 
 @auth_bp.route("/api/org/invite-email", methods=["POST"])
@@ -3507,6 +2560,7 @@ def join_org_by_token_route():
     org_id = info["org_id"]
     if database.is_org_member(org_id, me):
         session["org_id"] = org_id
+        session["org_role"] = "admin" if database.is_org_admin(org_id, me) else "member"
         session.pop("pending_invite_code", None)
         return jsonify({"ok": True, "message": "คุณเป็นสมาชิกขององค์กรนี้อยู่แล้ว", "org_id": org_id})
     
@@ -3520,7 +2574,7 @@ def join_org_by_token_route():
             "error": f"องค์กรนี้มีสมาชิกครบตามโควต้า ({max_users} คน) แล้ว"
         }), 403
         
-    role = info.get("role", "member")
+    role = "admin" if info.get("role") == "admin" else "member"
     dept = info.get("department", "")
     database.add_org_member(org_id, me, role=role, invited_by=info.get("created_by", "link"))
     if dept:
@@ -3533,8 +2587,9 @@ def join_org_by_token_route():
         details=f"Joined org {org_id} via token {code} (Role: {role}, Dept: {dept})"
     )
     
+    # role ในคำเชิญคือสิทธิ์ในองค์กร ห้ามใส่ session["role"] เพราะนั่นคือสิทธิ์ผู้ดูแลทั้งระบบ
     session["org_id"] = org_id
-    session["role"] = role
+    session["org_role"] = role
     session.pop("pending_invite_code", None)
     return jsonify({"ok": True, "message": f"เข้าร่วมองค์กร {info['org_name']} สำเร็จแล้ว", "org_id": org_id})
 
@@ -3860,6 +2915,7 @@ def get_my_settings():
         "can_use_ai": bool(settings.get("can_use_ai", True)),
         "can_claim_expense": bool(settings.get("can_claim_expense", True)),
         "line_user_id": profile.get("line_user_id") or "",
+        "line_login_id": profile.get("line_login_id") or "",
         "google_email": google_email,
     })
 
@@ -4237,30 +3293,7 @@ def _line_owner_conflict(username, line_user_id):
 
 def render_line_move_confirm(token, from_user, to_user):
     """หน้ายืนยันก่อนย้าย LINE จากบัญชีเดิมมาบัญชีนี้ (ไม่ย้ายจนกว่าจะกดยืนยัน)."""
-    tok_js = json.dumps(token).replace("</", "<\\/")
-    return f"""<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0"><title>ยืนยันการย้าย LINE - OrgChat AI</title>
-<style>body{{font-family:'Sarabun',sans-serif;background:#0d0d0d;color:#f3f4f6;min-height:100vh;display:flex;align-items:center;justify-content:center;margin:0;padding:16px}}
-.c{{max-width:440px;width:100%;background:#191919;border:1px solid #333;border-radius:20px;padding:28px;text-align:center}}
-h1{{font-size:20px;margin:0 0 12px}}p{{color:#9ca3af;line-height:1.6;margin:0 0 18px}}b{{color:#f3f4f6}}
-button,a.b{{display:block;width:100%;padding:12px;border-radius:12px;border:0;font-size:15px;font-weight:700;cursor:pointer;text-decoration:none;box-sizing:border-box;margin-top:10px}}
-#ok{{background:#06C755;color:#fff}}a.b{{background:#2a2a2a;color:#f3f4f6}}#m{{margin-top:12px;font-size:14px}}</style></head><body><div class="c">
-<h1>LINE นี้ผูกกับบัญชีอื่นอยู่แล้ว</h1>
-<p>LINE นี้ถูกผูกกับบัญชี <b>{_html_escape(from_user)}</b> อยู่<br>ต้องการย้ายมาผูกกับบัญชี <b>{_html_escape(to_user)}</b> หรือไม่?<br>
-<small>หลังย้าย บัญชี {_html_escape(from_user)} จะล็อกอินด้วย LINE นี้ไม่ได้อีก</small></p>
-<button id="ok" type="button">ยืนยัน ย้ายมาบัญชีนี้</button>
-<a class="b" href="/">ยกเลิก</a><div id="m"></div></div>
-<script>
-document.getElementById('ok').addEventListener('click', async function() {{
-  var b=this, m=document.getElementById('m'); b.disabled=true;
-  try {{
-    var r=await fetch('/api/line/confirm-move',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{token:{tok_js}}})}});
-    var j=await r.json();
-    if(j.ok){{ m.style.color='#10b981'; m.textContent='ย้ายเรียบร้อยแล้ว กำลังกลับหน้าหลัก...'; setTimeout(function(){{location.href='/';}},1200); }}
-    else {{ m.style.color='#f87171'; m.textContent=j.error||'ย้ายไม่สำเร็จ'; b.disabled=false; }}
-  }} catch(e) {{ m.style.color='#f87171'; m.textContent='เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'; b.disabled=false; }}
-}});
-</script></body></html>"""
+    return render_template("line_move.html", token=token, from_user=from_user, to_user=to_user)
 
 
 @auth_bp.route("/api/line/confirm-move", methods=["POST"])

@@ -1,59 +1,32 @@
-// แปลรหัสกิจกรรม (Audit action) เป็นภาษาไทยที่คนอ่านเข้าใจ — ใช้ร่วมกันหลายหน้า
-(function () {
-  const MAP = {
-    USER_LOGIN: ['🔑', 'เข้าสู่ระบบ', 'ok'],
-    USER_LOGOUT: ['🚪', 'ออกจากระบบ', 'info'],
-    CHAT_QUERY: ['💬', 'ถาม AI', 'brand'],
-    FILE_UPLOAD: ['📤', 'อัปโหลดไฟล์เข้าคลังความรู้', 'info'],
-    FILE_DELETE: ['🗑️', 'ลบไฟล์', 'danger'],
-    UPDATE_CLEARANCE: ['🔐', 'ปรับระดับสิทธิ์เอกสาร', 'purple'],
-    CATEGORY_DEPT_ACCESS: ['🏷️', 'กำหนดแผนกที่เข้าถึงหมวดเอกสาร', 'purple'],
-    APPROVAL_DECIDED: ['✅', 'พิจารณาคำขออนุมัติ', 'info'],
-    LINE_RICHMENU_SETUP: ['📱', 'สร้างเมนู LINE ตามบทบาท', 'info'],
-    ORG_SECURITY_POLICY_UPDATED: ['🛡️', 'แก้นโยบายความปลอดภัยองค์กร', 'purple'],
-    ORG_AUDIT_EXPORTED: ['📥', 'ส่งออกบันทึกกิจกรรม', 'info'],
-    ORG_INVITE_REVOKED: ['✉️', 'ยกเลิกคำเชิญ', 'warn'],
-    ORG_MEMBERS_IMPORTED: ['👥', 'นำเข้าสมาชิกหลายคน', 'info'],
-    ORG_MEMBER_OFFBOARDED: ['👋', 'ดำเนินการพนักงานลาออก', 'danger'],
-    ORG_MEMBER_JOINED_VIA_TOKEN: ['🤝', 'สมาชิกเข้าร่วมผ่านลิงก์เชิญ', 'ok'],
-    SECURITY_IP_UNBLOCKED: ['🔓', 'ปลดบล็อก IP', 'warn'],
-    SECURITY_ALERT_PROMPT_INJECTION: ['🚨', 'ตรวจพบความพยายามสั่ง AI ให้ทำผิดกติกา', 'danger'],
-    WAF_ATTACK_BLOCKED: ['🛑', 'ระบบป้องกันบล็อกการโจมตี', 'danger'],
-  };
-  const TONE = {
-    ok: 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20',
-    info: 'bg-sky-500/10 text-sky-600 border border-sky-500/20',
-    brand: 'bg-brand-500/10 text-brand-600 border border-brand-500/20',
-    purple: 'bg-purple-500/10 text-purple-600 border border-purple-500/20',
-    warn: 'bg-amber-500/10 text-amber-600 border border-amber-500/20',
-    danger: 'bg-rose-500/10 text-rose-600 border border-rose-500/20',
-    none: 'bg-surface-100 text-surface-700 dark:bg-surface-800 dark:text-surface-300',
-  };
-  // บันทึกจริงส่วนใหญ่เป็นประโยคอังกฤษอิสระ (ไม่ใช่รหัส) → แปลตามรูปแบบประโยค
-  const PATTERNS = [
-    [/^logged in via line login sso|^simulated line login/i, ['🔑', 'เข้าสู่ระบบด้วย LINE', 'ok']],
-    [/^user_login|^login successful|^logged in/i, ['🔑', 'เข้าสู่ระบบ', 'ok']],
-    [/^new post created/i, ['📝', 'สร้างโพสต์ในฟีด', 'info']],
-    [/^post deleted/i, ['🗑️', 'ลบโพสต์', 'warn']],
-    [/^reprocessed file/i, ['🔄', 'ประมวลผลไฟล์ในคลังความรู้ใหม่', 'info']],
-    [/^created department/i, ['🏢', 'สร้างแผนก', 'info']],
-    [/^updated department/i, ['🏢', 'แก้ไขแผนก', 'info']],
-    [/^deleted department/i, ['🏢', 'ลบแผนก', 'danger']],
-    [/^permissions updated/i, ['🔐', 'ปรับสิทธิ์ผู้ใช้', 'purple']],
-    [/^updated kb category/i, ['🏷️', 'แก้ไขหมวดหมู่คลังความรู้', 'purple']],
-    [/^updated schedule/i, ['📅', 'แก้ไขนัดหมาย', 'info']],
-    [/^\[superadmin\] deleted user/i, ['🗑️', 'ผู้ดูแลแพลตฟอร์มลบผู้ใช้', 'danger']],
-    [/^automated master qc/i, ['🧪', 'การตรวจคุณภาพอัตโนมัติ', 'none']],
-  ];
-  // คืน {text, cls}  (text ปลอดภัยสำหรับ textContent; ถ้าใส่ innerHTML ต้อง esc เอง)
-  window.auditActionInfo = function (code) {
-    const c = String(code || '');
-    let m = MAP[c];
-    if (!m) { for (const [rx, v] of PATTERNS) { if (rx.test(c)) { m = v; break; } } }
-    if (m) return { text: m[0] + ' ' + m[1], cls: TONE[m[2]] };
-    let tone = 'none';
-    if (/DELETE|OFFBOARD|BLOCK|ATTACK|INJECTION/.test(c)) tone = 'danger';
-    else if (/CLEARANCE|ACCESS|POLICY/.test(c)) tone = 'purple';
-    return { text: c.replace(/_/g, ' ').toLowerCase(), cls: TONE[tone] };
-  };
-})();
+// แปลรหัสกิจกรรมในบันทึกเป็นภาษาไทย
+const AUDIT_ACTIONS = {
+  USER_LOGIN: 'เข้าสู่ระบบ', LOGIN_SUCCESS: 'เข้าสู่ระบบ', LOGIN_FAILED: 'เข้าสู่ระบบผิดพลาด', ACCOUNT_LOCKOUT: 'บัญชีถูกล็อกชั่วคราว', USER_LOGOUT: 'ออกจากระบบ',
+  CHAT_QUERY: 'ถาม AI', AI_CHAT: 'ถาม AI', AI_RAG_QUERY: 'ถาม AI จากเอกสาร', FILE_UPLOAD: 'อัปโหลดไฟล์เข้าคลังความรู้', FILE_DELETE: 'ลบไฟล์',
+  UPDATE_CLEARANCE: 'ปรับระดับสิทธิ์เอกสาร', CATEGORY_DEPT_ACCESS: 'กำหนดแผนกที่ใช้เอกสารได้', APPROVAL_DECIDED: 'พิจารณาคำขอเบิกเงิน',
+  LINE_RICHMENU_SETUP: 'สร้างเมนู LINE', ORG_SECURITY_POLICY_UPDATED: 'แก้นโยบายความปลอดภัย', ORG_AUDIT_EXPORTED: 'ดาวน์โหลดบันทึกกิจกรรม',
+  ORG_INVITE_REVOKED: 'ยกเลิกลิงก์เชิญ', ORG_MEMBERS_IMPORTED: 'นำเข้าสมาชิก', ORG_MEMBER_OFFBOARDED: 'ดำเนินการพนักงานลาออก', ORG_MEMBER_JOINED_VIA_TOKEN: 'เข้าร่วมผ่านลิงก์เชิญ',
+  SECURITY_IP_UNBLOCKED: 'เลิกบล็อก IP', SECURITY_ALERT_PROMPT_INJECTION: 'มีคนพยายามหลอก AI', WAF_ATTACK_BLOCKED: 'บล็อกการโจมตี',
+};
+// บันทึกส่วนใหญ่เป็นประโยคอังกฤษ จึงแปลตามรูปแบบ
+const AUDIT_PATTERNS = [
+  [/^logged in|^login successful|^simulated line login/i, 'เข้าสู่ระบบ'],
+  [/^new post/i, 'สร้างโพสต์'], [/^post deleted/i, 'ลบโพสต์'],
+  [/^(uploaded|added) file/i, 'เพิ่มไฟล์'], [/^renamed file/i, 'เปลี่ยนชื่อไฟล์'], [/^deleted file/i, 'ลบไฟล์'], [/^assigned file/i, 'ย้ายหมวดไฟล์'], [/^reprocessed file/i, 'อ่านไฟล์ใหม่'],
+  [/^added kb category/i, 'เพิ่มหมวดในคลังความรู้'], [/^updated kb category/i, 'แก้หมวดในคลังความรู้'], [/^deleted kb category/i, 'ลบหมวดในคลังความรู้'],
+  [/^created department/i, 'เพิ่มแผนก'], [/^updated department/i, 'แก้แผนก'], [/^deleted department/i, 'ลบแผนก'],
+  [/^created org announcement/i, 'ประกาศ'], [/^deleted org announcement/i, 'ลบประกาศ'],
+  [/^(created|added).*schedule/i, 'เพิ่มนัดหมาย'], [/^updated schedule/i, 'แก้นัดหมาย'], [/^deleted schedule/i, 'ลบนัดหมาย'],
+  [/^permissions updated/i, 'ปรับสิทธิ์ผู้ใช้'], [/^profile updated/i, 'แก้โปรไฟล์'], [/^updated business profile/i, 'แก้ข้อมูลบริษัท'],
+  [/reset password|^password changed/i, 'เปลี่ยนรหัสผ่าน'], [/^(un)?bound/i, 'เปลี่ยนบัญชีที่เชื่อม'], [/^\[superadmin\] deleted user/i, 'ลบผู้ใช้'],
+  [/^message \d+ edited/i, 'แก้ข้อความ'], [/^created group/i, 'สร้างกลุ่มแชท'], [/^deleted group/i, 'ลบกลุ่มแชท'], [/^(added \d+ members|removed user)/i, 'แก้สมาชิกกลุ่มแชท'],
+  [/^schedule deleted/i, 'ลบนัดหมาย'], [/^toggled schedule/i, 'เปลี่ยนสถานะนัดหมาย'], [/^(archived|cleared) all past/i, 'เก็บนัดหมายที่ผ่านไปแล้ว'],
+  [/^post updated/i, 'แก้โพสต์'], [/voted on poll/i, 'ตอบโพล'], [/^poll added/i, 'สร้างโพล'], [/^comment deleted/i, 'ลบความเห็น'],
+  [/^created user/i, 'สร้างบัญชี'], [/^deleted user|purged account|removed .* from org/i, 'ลบบัญชีหรือนำออกจากองค์กร'], [/^updated user details/i, 'แก้ข้อมูลผู้ใช้'], [/^role updated/i, 'เปลี่ยนบทบาท'],
+  [/^updated leave quota/i, 'แก้จำนวนวันลา'], [/^meeting notes/i, 'เพิ่มบันทึกประชุม'], [/^created wiki/i, 'เขียนบทความวิกิ'], [/^updated wiki/i, 'แก้บทความวิกิ'], [/^deleted wiki/i, 'ลบบทความวิกิ'],
+  [/^quotation created/i, 'สร้างใบเสนอราคา'], [/^quotation #/i, 'เปลี่ยนสถานะใบเสนอราคา'], [/google sheet/i, 'แก้ Google Sheets'], [/drive file/i, 'จัดการไฟล์ใน Drive'],
+  [/line (bot|group|account)/i, 'ตั้งค่า LINE'], [/ai persona/i, 'ตั้งค่าบุคลิก AI'], [/^started uploading/i, 'อัปโหลดไฟล์'], [/^reprocessed/i, 'ให้ AI อ่านไฟล์ใหม่'],
+];
+function auditActionName(code) {
+  const text = String(code || '');
+  return AUDIT_ACTIONS[text.toUpperCase()] || (AUDIT_PATTERNS.find(([r]) => r.test(text)) || [])[1] || text.replace(/_/g, ' ');
+}

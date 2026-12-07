@@ -23,7 +23,8 @@ def test_html_markup_calendar_redesign():
         html = f.read()
 
     # 1. Full width layout
-    assert 'max-w-[2000px]' in html, "view-calendar must have max-w-[2000px]"
+    cal = html[html.index('id="view-calendar"'):]
+    assert 'class="ui-wrap wide"' in cal[:200], "view-calendar must use the wide layout"
     
     # 2. Day detail modal exists with accessibility attributes
     assert 'id="dayDetailModal"' in html, "dayDetailModal must be present in index.html"
@@ -34,7 +35,7 @@ def test_html_markup_calendar_redesign():
     assert 'id="closeDayDetailModal"' in html, "closeDayDetailModal button must exist"
 
     # 3. Schedule modal centering & accessibility
-    assert 'id="scheduleModal"' in html, "scheduleModal must exist"
+    assert 'id="scheduleModal" class="ui ui-modal hidden"' in html, "scheduleModal must use .ui-modal, which centers it"
     assert 'aria-labelledby="scheduleModalTitle"' in html, "scheduleModal must have aria-labelledby"
 
 
@@ -48,7 +49,6 @@ def test_js_calendar_centering_and_day_detail():
     # 1. Centering helpers
     assert 'function openScheduleModal()' in js, "openScheduleModal helper must exist"
     assert 'function closeScheduleModalAction()' in js, "closeScheduleModalAction helper must exist"
-    assert 'scheduleModal.classList.add(\'flex\', \'items-center\', \'justify-center\')' in js
 
     # 2. editSchedule re-centers modal
     assert 'function editSchedule(id)' in js
@@ -80,8 +80,8 @@ def test_js_xss_protection_in_calendar():
     assert up_idx != -1
     up_block = js[up_idx:up_idx+5000]
     assert '${escHtml(s.title)}' in up_block, "renderUpcoming must escape s.title"
-    assert '${escHtml(s.desc)' in up_block, "renderUpcoming must escape s.desc"
-    assert '_safeUrl(s.avatar_url)' in up_block, "renderUpcoming must sanitize avatar_url"
+    up_block = up_block[:up_block.index('\n}\n')]
+    assert not re.search(r'\$\{s\.(title|desc|avatar_url)\b(?! \?)', up_block), "renderUpcoming must not print user text unescaped"
 
     # renderDayDetailContent XSS check
     dd_idx = js.find('function renderDayDetailContent(')
@@ -91,7 +91,7 @@ def test_js_xss_protection_in_calendar():
     dd_block = js[dd_idx:cal_idx]
     assert '${escHtml(s.title)}' in dd_block, "renderDayDetailContent must escape s.title"
     assert '${escHtml(s.desc)}' in dd_block, "renderDayDetailContent must escape s.desc"
-    assert '_safeUrl(s.avatar_url)' in dd_block or 'safeAvatar' in dd_block, "renderDayDetailContent must sanitize avatar_url"
+    assert not re.search(r'\$\{s\.(title|desc|avatar_url)\b(?! \?)', dd_block), "renderDayDetailContent must not print user text unescaped"
 
 
 def test_js_window_exports():
